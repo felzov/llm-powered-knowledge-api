@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "Document-grounded answers with access control before retrieval, verified citations and a measured golden set."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "pydantic>=2.14.4",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -29,6 +31,12 @@ select = ["E", "F", "I", "UP", "B", "SIM", "N", "RUF"]
 strict = true
 python_version = "3.12"
 files = ["src", "tests"]
+# Checks model constructors against field types and makes frozen models read-only for mypy.
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
