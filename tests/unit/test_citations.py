@@ -2,7 +2,7 @@ import pytest
 
 from knowledge_api.domain.citations import (
     MAX_QUOTE_CHARS,
-    MIN_QUOTE_CHARS,
+    MIN_QUOTE_WORD_CHARS,
     CitedQuote,
     Rejection,
     check_quote,
@@ -138,16 +138,21 @@ def test_nothing_sent_means_nothing_verifies() -> None:
 
 # A quote must be long enough to be evidence, and made of whole words: otherwise "e" or a
 # fragment from inside a word would verify against almost any chunk.
-def test_quote_of_exactly_the_minimum_length_is_verified() -> None:
-    quote = "twenty chars exactly"
-    assert len(quote) == MIN_QUOTE_CHARS
-    chunk = f"These are {quote}, as a test."
+def _word_chars(text: str) -> int:
+    return sum(char.isalnum() for char in text)
+
+
+def test_quote_of_exactly_the_minimum_is_verified() -> None:
+    quote = "jitter every retry"
+    assert _word_chars(quote) == MIN_QUOTE_WORD_CHARS
+    chunk = f"Use {quote}, as a test."
 
     assert check_quote(CitedQuote(chunk_id="c", quote=quote), {"c": chunk}) is None
 
 
-def test_quote_shorter_than_the_minimum_is_rejected_even_if_present() -> None:
-    quote = "x" * (MIN_QUOTE_CHARS - 1)
+def test_quote_one_below_the_minimum_is_rejected_even_if_present() -> None:
+    quote = "full jitter retry"
+    assert _word_chars(quote) == MIN_QUOTE_WORD_CHARS - 1
 
     assert check_quote(CitedQuote(chunk_id="c", quote=quote), {"c": quote}) is (
         Rejection.QUOTE_TOO_SHORT
@@ -159,12 +164,21 @@ def test_short_real_quotes_are_rejected(quote: str) -> None:
     assert check("c1", quote) is Rejection.QUOTE_TOO_SHORT
 
 
-def test_minimum_is_measured_after_normalisation() -> None:
-    # Padding and doubled spaces do not count towards the minimum.
-    quote = "   full      jitter    \n "
-    assert len(quote) >= MIN_QUOTE_CHARS  # long enough only before normalisation
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "-" * 40,  # a Markdown rule
+        "| --- | --- | --- | --- |",  # a table separator
+        "1. 2. 3. 4. 5. 6. 7. 8. 9.",  # long, but only 9 digits
+        "   full      jitter    \n ",  # padding and spaces do not count
+    ],
+    ids=["dashes", "table-separator", "few-digits", "padded-short-phrase"],
+)
+def test_minimum_counts_only_letters_and_digits(quote: str) -> None:
+    assert len(quote) >= 20  # long enough if every character counted
+    sent = {"c": f"x {quote} x"}
 
-    assert check("c1", quote) is Rejection.QUOTE_TOO_SHORT
+    assert check_quote(CitedQuote(chunk_id="c", quote=quote), sent) is Rejection.QUOTE_TOO_SHORT
 
 
 def test_short_quote_is_rejected_before_the_id_lookup() -> None:
@@ -238,8 +252,8 @@ def test_underscore_is_a_word_character() -> None:
 
 def test_overlapping_occurrences_are_tried() -> None:
     # The first match starts inside "bana"; the next whole-word one overlaps it.
-    sent = {"c": "bana na na na na na na na."}
-    quote = CitedQuote(chunk_id="c", quote="na na na na na na na")
+    sent = {"c": "bana na na na na na na na na na."}
+    quote = CitedQuote(chunk_id="c", quote="na na na na na na na na na")
 
     assert check_quote(quote, sent) is None
 
@@ -249,6 +263,79 @@ def test_quote_at_both_edges_of_the_chunk_is_verified() -> None:
     text = "twenty chars exactly"
 
     assert check_quote(CitedQuote(chunk_id="c", quote=text), {"c": text}) is None
+
+
+@pytest.mark.parametrize(
+    ("chunk", "quote"),
+    [
+        # "can" cut from "can't" flips the meaning; so does "t retry" cut after "can'".
+        ("Every worker in the pool can't retry jobs.", "Every worker in the pool can"),
+        ("Every worker in the pool can\u2019t retry jobs.", "Every worker in the pool can"),
+        ("The pool can't retry jobs from the queue.", "t retry jobs from the queue"),
+        # A cut at the decimal point changes the number.
+        ("Wait 1.5 seconds before each retry.", "5 seconds before each retry"),
+        ("Retry jobs after waiting 1.5 seconds.", "Retry jobs after waiting 1"),
+        # "blocking" cut from "non-blocking" flips the meaning.
+        ("Only non-blocking calls are allowed here.", "blocking calls are allowed here"),
+        ("Every call here must be non-blocking.", "Every call here must be non"),
+        # Keeping the joiner in the quote does not help.
+        ("Every call here must be non-blocking.", "Every call here must be non-"),
+        ("Retry jobs after waiting 1.5 seconds.", "Retry jobs after waiting 1."),
+    ],
+    ids=[
+        "apostrophe-end",
+        "curly-apostrophe-end",
+        "apostrophe-start",
+        "decimal-start",
+        "decimal-end",
+        "hyphen-start",
+        "hyphen-end",
+        "hyphen-kept-in-quote",
+        "decimal-point-kept-in-quote",
+    ],
+)
+def test_cut_inside_a_joined_word_is_rejected(chunk: str, quote: str) -> None:
+    assert chunk.find(quote) != -1  # the text is there: only the boundary rejects it
+    assert _word_chars(quote) >= MIN_QUOTE_WORD_CHARS
+
+    assert check_quote(CitedQuote(chunk_id="c", quote=quote), {"c": chunk}) is (
+        Rejection.NOT_IN_CHUNK
+    )
+
+
+@pytest.mark.parametrize(
+    ("chunk", "quote"),
+    [
+        ("Only non-blocking calls are allowed here.", "Only non-blocking calls are allowed"),
+        ("Every worker can't retry jobs, by design.", "worker can't retry jobs"),
+        ("Wait 1.5 seconds before each retry.", "Wait 1.5 seconds before"),
+        # A "." or "-" with a space on one side is not a joiner.
+        ("Retries are capped. Jobs then fail.", "Retries are capped."),
+        ("Retries are capped. Every job then fails.", ". Every job then fails."),
+        ("Retries are capped - jobs then fail.", "capped - jobs then fail"),
+        # Doubled hyphens are not a joiner either.
+        ("Retries are capped--every job then fails.", "every job then fails"),
+    ],
+    ids=[
+        "hyphenated",
+        "apostrophe",
+        "decimal",
+        "ends-at-full-stop",
+        "starts-at-full-stop",
+        "spaced-dash",
+        "double-hyphen",
+    ],
+)
+def test_whole_joined_words_are_verified(chunk: str, quote: str) -> None:
+    assert check_quote(CitedQuote(chunk_id="c", quote=quote), {"c": chunk}) is None
+
+
+def test_joiner_at_the_start_of_the_chunk_does_not_wrap_round() -> None:
+    # A leading "'" has no left neighbour; the check must not read text[-1] (the final "x").
+    chunk = "'twas a retry policy for all workers x"
+    quote = CitedQuote(chunk_id="c", quote="twas a retry policy for all workers x")
+
+    assert check_quote(quote, {"c": chunk}) is None
 
 
 # --- a whole reply ---
