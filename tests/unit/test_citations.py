@@ -2,6 +2,7 @@ import pytest
 
 from knowledge_api.domain.citations import (
     MAX_QUOTE_CHARS,
+    MIN_QUOTE_CHARS,
     CitedQuote,
     Rejection,
     check_quote,
@@ -22,7 +23,7 @@ def check(chunk_id: str, quote: str) -> Rejection | None:
 
 
 def test_exact_substring_is_verified() -> None:
-    assert check("c1", "full jitter") is None
+    assert check("c1", "backoff with full jitter") is None
 
 
 def test_whole_chunk_is_verified() -> None:
@@ -34,8 +35,8 @@ def test_whole_chunk_is_verified() -> None:
     [
         "full jitter. After attempt",  # newline in the chunk, space in the quote
         "full   jitter.\n\nAfter attempt",  # extra whitespace in the quote
-        "  full jitter  ",  # surrounding whitespace
-        "full\u00a0jitter",  # no-break space
+        "  backoff with full jitter  ",  # surrounding whitespace
+        "backoff with full\u00a0jitter",  # no-break space
     ],
     ids=["newline-vs-space", "extra-whitespace", "padded", "nbsp"],
 )
@@ -46,8 +47,9 @@ def test_whitespace_differences_are_normalised(quote: str) -> None:
 @pytest.mark.parametrize(
     ("chunk", "quote"),
     [
-        ("Le caf\u00e9 est ouvert.", "cafe\u0301 est"),  # composed chunk, decomposed quote
-        ("Le cafe\u0301 est ouvert.", "caf\u00e9 est"),  # decomposed chunk, composed quote
+        # Composed chunk, decomposed quote; then the reverse.
+        ("Le caf\u00e9 est ouvert tous les jours.", "cafe\u0301 est ouvert tous"),
+        ("Le cafe\u0301 est ouvert tous les jours.", "caf\u00e9 est ouvert tous"),
     ],
     ids=["composed-chunk", "decomposed-chunk"],
 )
@@ -71,14 +73,14 @@ def test_quote_of_exactly_the_maximum_length_is_verified() -> None:
         # Quote checks run before the id lookup, so the counted reason is about the quote.
         ("c9", "", Rejection.EMPTY_QUOTE),
         ("c1", " \n\t ", Rejection.EMPTY_QUOTE),
-        ("c9", "full jitter", Rejection.UNKNOWN_CHUNK),
-        ("", "full jitter", Rejection.UNKNOWN_CHUNK),
+        ("c9", "backoff with full jitter", Rejection.UNKNOWN_CHUNK),
+        ("", "backoff with full jitter", Rejection.UNKNOWN_CHUNK),
         # A quote that is real, but from the other chunk than the one cited.
-        ("c2", "full jitter", Rejection.NOT_IN_CHUNK),
+        ("c2", "backoff with full jitter", Rejection.NOT_IN_CHUNK),
         # Paraphrase: same meaning, different words.
         ("c1", "exponential back-off with jitter", Rejection.NOT_IN_CHUNK),
         # Case is not normalised.
-        ("c1", "exponential backoff", Rejection.NOT_IN_CHUNK),
+        ("c1", "exponential backoff with", Rejection.NOT_IN_CHUNK),
         # The whole chunk plus words the model added: the chunk is in the quote, not the reverse.
         ("c2", "Only the handler's own failures are retried. Always.", Rejection.NOT_IN_CHUNK),
         # Runs from the end of c1 into c2: in neither chunk.
@@ -120,27 +122,146 @@ def test_length_is_measured_after_normalisation() -> None:
 
 def test_id_must_match_exactly() -> None:
     # The id check is a lookup, not a fuzzy match: no trimming or case folding of ids.
-    assert check(" c1", "full jitter") is Rejection.UNKNOWN_CHUNK
-    assert check("C1", "full jitter") is Rejection.UNKNOWN_CHUNK
+    assert check(" c1", "backoff with full jitter") is Rejection.UNKNOWN_CHUNK
+    assert check("C1", "backoff with full jitter") is Rejection.UNKNOWN_CHUNK
 
 
 def test_nothing_sent_means_nothing_verifies() -> None:
     assert (
-        check_quote(CitedQuote(chunk_id="c1", quote="full jitter"), {}) is Rejection.UNKNOWN_CHUNK
+        check_quote(CitedQuote(chunk_id="c1", quote="backoff with full jitter"), {})
+        is Rejection.UNKNOWN_CHUNK
     )
+
+
+# --- minimum length and word boundaries ---
+
+
+# A quote must be long enough to be evidence, and made of whole words: otherwise "e" or a
+# fragment from inside a word would verify against almost any chunk.
+def test_quote_of_exactly_the_minimum_length_is_verified() -> None:
+    quote = "twenty chars exactly"
+    assert len(quote) == MIN_QUOTE_CHARS
+    chunk = f"These are {quote}, as a test."
+
+    assert check_quote(CitedQuote(chunk_id="c", quote=quote), {"c": chunk}) is None
+
+
+def test_quote_shorter_than_the_minimum_is_rejected_even_if_present() -> None:
+    quote = "x" * (MIN_QUOTE_CHARS - 1)
+
+    assert check_quote(CitedQuote(chunk_id="c", quote=quote), {"c": quote}) is (
+        Rejection.QUOTE_TOO_SHORT
+    )
+
+
+@pytest.mark.parametrize("quote", ["e", "the", "full jitter"], ids=["letter", "word", "phrase"])
+def test_short_real_quotes_are_rejected(quote: str) -> None:
+    assert check("c1", quote) is Rejection.QUOTE_TOO_SHORT
+
+
+def test_minimum_is_measured_after_normalisation() -> None:
+    # Padding and doubled spaces do not count towards the minimum.
+    quote = "   full      jitter    \n "
+    assert len(quote) >= MIN_QUOTE_CHARS  # long enough only before normalisation
+
+    assert check("c1", quote) is Rejection.QUOTE_TOO_SHORT
+
+
+def test_short_quote_is_rejected_before_the_id_lookup() -> None:
+    assert check("c9", "full jitter") is Rejection.QUOTE_TOO_SHORT
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "ponential backoff with full",  # starts inside "Exponential"
+        "Exponential backoff with ful",  # ends inside "full"
+        "xponential backoff with full jitte",  # both
+    ],
+    ids=["starts-mid-word", "ends-mid-word", "both-mid-word"],
+)
+def test_fragment_of_a_word_is_rejected(quote: str) -> None:
+    assert check("c1", quote) is Rejection.NOT_IN_CHUNK
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        ". After attempt n fails, the",  # starts with punctuation after a word
+        "backoff with full jitter.",  # ends with punctuation
+        "jitter.\nAfter attempt n fails",  # a word boundary at a line break
+    ],
+    ids=["leading-punctuation", "trailing-punctuation", "across-line-break"],
+)
+def test_quotes_on_word_boundaries_are_verified(quote: str) -> None:
+    assert check("c1", quote) is None
+
+
+def test_a_later_whole_word_occurrence_counts() -> None:
+    # The first "full jitter applies" is inside "superfull"; the second is whole words.
+    sent = {"c": "Here superfull jitter applies here, and full jitter applies here too."}
+    quote = CitedQuote(chunk_id="c", quote="full jitter applies here")
+
+    assert check_quote(quote, sent) is None
+
+
+def test_only_a_fragment_occurrence_is_rejected() -> None:
+    sent = {"c": "Here superfull jitter applies here and nowhere else."}
+    quote = CitedQuote(chunk_id="c", quote="full jitter applies here")
+
+    assert check_quote(quote, sent) is Rejection.NOT_IN_CHUNK
+
+
+def test_letters_with_accents_are_word_characters() -> None:
+    # "é" is a letter: a quote starting right after it starts mid-word.
+    sent = {"c": "Le caf\u00e9ine est partout dans ce document."}
+    quote = CitedQuote(chunk_id="c", quote="ine est partout dans ce")
+
+    assert check_quote(quote, sent) is Rejection.NOT_IN_CHUNK
+
+
+def test_digits_are_word_characters() -> None:
+    # "0 seconds" cut from "30 seconds" changes the number: a digit run is one word.
+    sent = {"c": "Wait 30 seconds before the retry."}
+    quote = CitedQuote(chunk_id="c", quote="0 seconds before the retry")
+
+    assert check_quote(quote, sent) is Rejection.NOT_IN_CHUNK
+
+
+def test_underscore_is_a_word_character() -> None:
+    # Identifiers such as `max_retries` are one word, as in a regex `\w`.
+    sent = {"c": "Set max_retries to zero for every adapter."}
+    quote = CitedQuote(chunk_id="c", quote="retries to zero for every")
+
+    assert check_quote(quote, sent) is Rejection.NOT_IN_CHUNK
+
+
+def test_overlapping_occurrences_are_tried() -> None:
+    # The first match starts inside "bana"; the next whole-word one overlaps it.
+    sent = {"c": "bana na na na na na na na."}
+    quote = CitedQuote(chunk_id="c", quote="na na na na na na na")
+
+    assert check_quote(quote, sent) is None
+
+
+def test_quote_at_both_edges_of_the_chunk_is_verified() -> None:
+    # Starts at index 0 and ends at the last character: no neighbour on either side.
+    text = "twenty chars exactly"
+
+    assert check_quote(CitedQuote(chunk_id="c", quote=text), {"c": text}) is None
 
 
 # --- a whole reply ---
 
 
 def test_verify_keeps_verified_in_order_and_counts_rejections() -> None:
-    good_1 = CitedQuote(chunk_id="c2", quote="own failures")
-    good_2 = CitedQuote(chunk_id="c1", quote="full jitter")
+    good_1 = CitedQuote(chunk_id="c2", quote="handler's own failures")
+    good_2 = CitedQuote(chunk_id="c1", quote="backoff with full jitter")
     cited = [
         good_1,
-        CitedQuote(chunk_id="c9", quote="full jitter"),
+        CitedQuote(chunk_id="c9", quote="backoff with full jitter"),
         good_2,
-        CitedQuote(chunk_id="c1", quote="made up"),
+        CitedQuote(chunk_id="c1", quote="a sentence the model made up"),
     ]
 
     result = verify_quotes(cited, SENT)
@@ -151,9 +272,9 @@ def test_verify_keeps_verified_in_order_and_counts_rejections() -> None:
 
 def test_verified_quote_is_returned_normalised() -> None:
     # The returned text is what was found in the chunk, not the model's spacing.
-    result = verify_quotes([CitedQuote(chunk_id="c1", quote="  full\njitter ")], SENT)
+    result = verify_quotes([CitedQuote(chunk_id="c1", quote="  backoff with full\njitter ")], SENT)
 
-    assert result.verified == (CitedQuote(chunk_id="c1", quote="full jitter"),)
+    assert result.verified == (CitedQuote(chunk_id="c1", quote="backoff with full jitter"),)
 
 
 def test_verify_with_no_citations_verifies_nothing() -> None:
