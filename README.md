@@ -14,8 +14,9 @@ quality are measured against a versioned golden set.
 > that hallucinations or prompt injection are eliminated.
 
 **Stack:** Python 3.12+, Pydantic v2, pytest, Ruff, mypy, uv, GitHub Actions. FastAPI,
-PostgreSQL, SQLAlchemy 2 and the Anthropic SDK arrive in the phases that need them; vector storage
-and the embedding source are still to be decided by a spike.
+PostgreSQL with pgvector, SQLAlchemy 2, a local embedding model and the Anthropic SDK arrive in the
+phases that need them. Why these, and what a spike measured before choosing:
+[ADR 0001](docs/adr/0001-retrieval-storage-providers-chunking.md).
 
 ## Getting started
 

@@ -1,9 +1,12 @@
 # Architecture
 
-> **Target design.** Phase 1 of 8 is in progress: of everything below, only the answer and error
-> contracts (`domain/answers.py`, `domain/errors.py`) exist. The "Built in" column says which phase
-> builds each part. Vector storage, the embedding source and chunking are decided in ADR 0001
-> after a spike (phase 1); the design below assumes PostgreSQL with pgvector and may change with it.
+> **Target design.** Phase 1 of 8 is in progress: of everything below, only the contracts exist
+> (answer and error shapes, the citation verifier, the provider Protocols with their fakes, the
+> golden-set schema). The "Built in" column says which phase builds each part. Vector storage, the
+> embedding source and chunking are decided in
+> [ADR 0001](adr/0001-retrieval-storage-providers-chunking.md): PostgreSQL with pgvector and an
+> exact scan, a local embedding model, heading-aware chunks. The embedding model therefore runs
+> in-process; the diagram's "Embedding provider" is that model, not a second vendor.
 
 ## Components
 
