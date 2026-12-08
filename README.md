@@ -7,16 +7,20 @@ only from documents the caller is allowed to read, with citations the server has
 the retrieved text, or abstains when the documents do not contain the answer. Retrieval and answer
 quality are measured against a versioned golden set.
 
-> **Status: phase 2 of 8 (tenants, API keys, document upload) is in progress. Phase 1 built the
-> contracts; no endpoint described above exists yet.** A portfolio project, not a production service. The goal is explicit, tested
-> behaviour on the risky paths (access control before retrieval, prompt injection from documents,
-> citation correctness, provider failures, cost limits), not feature breadth. It will not claim
-> that hallucinations or prompt injection are eliminated.
+> **Status: phase 2 of 8 (tenants, API keys, document upload) is in progress. So far the API
+> serves only `/health` and `/ready`, plus FastAPI's generated documentation (`/docs`, `/redoc`,
+> `/openapi.json`); no endpoint described above exists yet.** A portfolio project, not a
+> production service. The goal is explicit, tested behaviour on the risky paths (access control
+> before retrieval, prompt injection from documents, citation correctness, provider failures,
+> cost limits), not feature breadth. It will not claim that hallucinations or prompt injection
+> are eliminated.
 
 **Stack:** Python 3.12+, Pydantic v2, SQLAlchemy 2 (async, asyncpg), PostgreSQL with pgvector,
-Docker Compose, pytest, Ruff, mypy, uv, GitHub Actions. FastAPI, Alembic, a local embedding model
-and the Anthropic SDK arrive in the phases that need them. Why these, and what a spike measured before choosing:
-[ADR 0001](docs/adr/0001-retrieval-storage-providers-chunking.md).
+FastAPI, Alembic, Docker Compose, pytest, Ruff, mypy, uv, GitHub Actions. A local embedding model
+and the Anthropic SDK arrive in the phases that need them. Why these, and what a spike measured
+before choosing: [ADR 0001](docs/adr/0001-retrieval-storage-providers-chunking.md). Who may read
+what, how API keys are stored and why errors never quote the request:
+[ADR 0002](docs/adr/0002-access-control-and-api-keys.md).
 
 ## Getting started
 
@@ -35,6 +39,18 @@ make up                # PostgreSQL (pgvector image) on 127.0.0.1:5435
 make test-integration
 make down              # stops it; the data volume stays
 ```
+
+To run the API against that database:
+
+```bash
+make db-migrate        # Alembic: upgrade to the latest revision
+make run               # http://127.0.0.1:8000
+curl http://127.0.0.1:8000/health   # 200 while the process serves HTTP
+curl http://127.0.0.1:8000/ready    # 200 once the database is reachable, else 503
+```
+
+`/ready` also compares the database's migration revision with the one the code expects. There is
+no migration yet, so for now a database that was never migrated counts as ready.
 
 Settings come from environment variables or a local `.env`; `.env.example` lists them with their
 defaults. No setting is needed for the commands above.

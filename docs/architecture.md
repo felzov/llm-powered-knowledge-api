@@ -1,8 +1,9 @@
 # Architecture
 
-> **Target design.** Phase 1 of 8 is in progress: of everything below, only the contracts exist
+> **Target design.** Phase 2 of 8 is in progress: of everything below, only the contracts exist
 > (answer and error shapes, the citation verifier, the provider Protocols with their fakes, the
-> golden-set schema). The "Built in" column says which phase builds each part. Vector storage, the
+> golden-set schema), plus the app skeleton: error handlers, the request log, `/health` and
+> `/ready`. The "Built in" column says which phase builds each part. Vector storage, the
 > embedding source and chunking are decided in
 > [ADR 0001](adr/0001-retrieval-storage-providers-chunking.md): PostgreSQL with pgvector and an
 > exact scan, a local embedding model, heading-aware chunks. The embedding model therefore runs
@@ -76,7 +77,8 @@ sequenceDiagram
 Errors use one envelope, `{"error": {"code": ..., "message": ...}}`. Each code has one fixed
 message and the envelope refuses any other message or field, and validation errors hide their
 input (`tests/unit/test_errors.py`), so an error cannot carry document text, a question or a
-key. That every route builds errors this way is tested with the routes, from phase 2.
+key. Unknown routes, wrong methods, invalid input and unexpected exceptions get the same envelope
+(`tests/api/test_errors.py`); each new route adds its own cases.
 
 ## Uploading a document
 
