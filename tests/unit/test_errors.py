@@ -67,10 +67,12 @@ def test_error_code_values_are_stable() -> None:
         "invalid_request",
         "unauthorized",
         "not_found",
+        "method_not_allowed",
         "payload_too_large",
         "budget_exceeded",
         "provider_unavailable",
         "provider_timeout",
+        "not_ready",
         "internal_error",
     }
 

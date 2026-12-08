@@ -20,10 +20,12 @@ class ErrorCode(StrEnum):
     INVALID_REQUEST = "invalid_request"
     UNAUTHORIZED = "unauthorized"
     NOT_FOUND = "not_found"
+    METHOD_NOT_ALLOWED = "method_not_allowed"
     PAYLOAD_TOO_LARGE = "payload_too_large"
     BUDGET_EXCEEDED = "budget_exceeded"
     PROVIDER_UNAVAILABLE = "provider_unavailable"
     PROVIDER_TIMEOUT = "provider_timeout"
+    NOT_READY = "not_ready"
     INTERNAL_ERROR = "internal_error"
 
 
@@ -34,10 +36,13 @@ MESSAGES: dict[ErrorCode, str] = {
     ErrorCode.UNAUTHORIZED: "authentication required",
     # The same message for a missing and a forbidden resource, so a caller cannot tell which it was.
     ErrorCode.NOT_FOUND: "not found",
+    ErrorCode.METHOD_NOT_ALLOWED: "method not allowed",
     ErrorCode.PAYLOAD_TOO_LARGE: "the request body is too large",
     ErrorCode.BUDGET_EXCEEDED: "the usage budget for this period is exhausted",
     ErrorCode.PROVIDER_UNAVAILABLE: "the model provider is unavailable, try again later",
     ErrorCode.PROVIDER_TIMEOUT: "the model provider did not answer in time",
+    # Why it is not ready (database down, migration missing) is logged, never returned.
+    ErrorCode.NOT_READY: "not ready",
     ErrorCode.INTERNAL_ERROR: "internal error",
 }
 

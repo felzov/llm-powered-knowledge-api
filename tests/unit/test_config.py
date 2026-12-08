@@ -23,6 +23,8 @@ def test_defaults_point_at_the_local_compose_database() -> None:
     assert loaded.db_connect_timeout_s == 5.0
     assert loaded.db_statement_timeout_ms == 5000
     assert loaded.db_pool_timeout_s == 5.0
+    assert loaded.ready_timeout_s == 2.0
+    assert loaded.log_level == "INFO"
 
 
 def test_values_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -77,7 +79,8 @@ def test_a_malformed_url_is_refused_without_quoting_it(url: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "field", ["db_connect_timeout_s", "db_statement_timeout_ms", "db_pool_timeout_s"]
+    "field",
+    ["db_connect_timeout_s", "db_statement_timeout_ms", "db_pool_timeout_s", "ready_timeout_s"],
 )
 @pytest.mark.parametrize("value", [0, -1])
 def test_a_timeout_must_be_positive(field: str, value: int) -> None:
@@ -95,3 +98,9 @@ def test_a_local_env_file_is_read_and_its_unknown_keys_are_ignored(
     monkeypatch.delenv("DB_STATEMENT_TIMEOUT_MS", raising=False)
 
     assert Settings().db_statement_timeout_ms == 250
+
+
+@pytest.mark.parametrize("level", ["info", "TRACE", ""])
+def test_an_unknown_log_level_is_refused(level: str) -> None:
+    with pytest.raises(ValidationError):
+        settings(log_level=level)

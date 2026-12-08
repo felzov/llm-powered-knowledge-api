@@ -1,0 +1,99 @@
+"""One log line per request, and the last line of defence for unexpected exceptions.
+
+The access line holds the method, the route *template* (`/documents/{document_id}`), the status
+and the duration. It never holds the path as sent, the query string or a header: those are the
+caller's input and may carry document ids, titles or a key. Uvicorn's own access log, which
+prints the full path, is switched off (`make run`).
+
+An exception no handler caught is logged here as its type and the stack frames, without its
+message: a message can quote request or database values. The client gets the `internal_error`
+envelope. Starlette's default would re-raise it, and the server would then log the full message.
+"""
+
+import logging
+import time
+import traceback
+from typing import Final
+
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from knowledge_api.api.errors import error_response
+from knowledge_api.domain.errors import ErrorCode
+
+access_logger = logging.getLogger("knowledge_api.access")
+logger = logging.getLogger(__name__)
+
+# Any other method token is the caller's text and is not logged as sent.
+_KNOWN_METHODS: Final = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
+_OTHER_METHOD: Final = "OTHER"
+# No API route matched: the path is not logged, because it is entirely the caller's text. The
+# generated documentation pages (`/docs`, `/redoc`, `/openapi.json`) are logged this way too:
+# they are plain Starlette routes, which do not record themselves in the scope.
+_UNMATCHED: Final = "unmatched"
+# No response was started, for example because the client disconnected first.
+_NO_STATUS: Final = "-"
+
+
+class ResponseIncompleteError(Exception):
+    """An unexpected exception left the response unfinished.
+
+    Either the response headers were already sent, or sending the error response failed too.
+    Raised in place of the original, whose message must not reach the server's log, and outside
+    any `except` block so it carries no context: the server still learns that the response is
+    incomplete and closes the connection.
+    """
+
+
+class RequestLogMiddleware:
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            # The lifespan (and websockets, if any) pass through untouched. A failure during
+            # startup is therefore logged by the server with its message; nothing there handles
+            # request data.
+            await self._app(scope, receive, send)
+            return
+
+        started = time.perf_counter()
+        status_code: int | None = None
+
+        async def send_and_record(message: Message) -> None:
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = message["status"]
+            await send(message)
+
+        try:
+            failed = await _fails(self._app, scope, receive, send_and_record, "unhandled")
+            if failed and status_code is None:
+                failed = await _fails(
+                    error_response(ErrorCode.INTERNAL_ERROR),
+                    scope,
+                    receive,
+                    send_and_record,
+                    "could not send the error response:",
+                )
+            if failed:
+                raise ResponseIncompleteError
+        finally:
+            access_logger.info(
+                "%s %s %s %.1fms",
+                scope["method"] if scope["method"] in _KNOWN_METHODS else _OTHER_METHOD,
+                # Set by the router once a route matched.
+                getattr(scope.get("route"), "path", _UNMATCHED),
+                status_code if status_code is not None else _NO_STATUS,
+                (time.perf_counter() - started) * 1000,
+            )
+
+
+async def _fails(app: ASGIApp, scope: Scope, receive: Receive, send: Send, what: str) -> bool:
+    """Run `app`; if it raises, log the exception's type and frames and return True."""
+    try:
+        await app(scope, receive, send)
+    except Exception as exc:
+        frames = "".join(traceback.format_tb(exc.__traceback__))
+        logger.error("%s %s\n%s", what, type(exc).__name__, frames)
+        return True
+    return False

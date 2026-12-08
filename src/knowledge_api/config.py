@@ -4,6 +4,8 @@ All limits and timeouts are explicit here. The defaults are placeholders for the
 from `compose.yaml`, not measured values.
 """
 
+from typing import Literal
+
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
@@ -27,6 +29,12 @@ class Settings(BaseSettings):
     db_connect_timeout_s: float = Field(default=5.0, gt=0)
     db_statement_timeout_ms: int = Field(default=5000, gt=0)
     db_pool_timeout_s: float = Field(default=5.0, gt=0)
+    # The whole database check behind `/ready` (connect, wait for the pool, two statements) is
+    # given up after this long, so a probe answers in bounded time.
+    ready_timeout_s: float = Field(default=2.0, gt=0)
+
+    # For this application's own loggers (`knowledge_api.*`).
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     @field_validator("database_url")
     @classmethod
