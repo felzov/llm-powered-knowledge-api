@@ -1,0 +1,99 @@
+# Architecture
+
+> **Target design.** Phase 1 of 8 is in progress: of everything below, only the contracts exist
+> (answer and error shapes, the citation verifier, the provider Protocols with their fakes, the
+> golden-set schema). The "Built in" column says which phase builds each part. Vector storage, the
+> embedding source and chunking are decided in
+> [ADR 0001](adr/0001-retrieval-storage-providers-chunking.md): PostgreSQL with pgvector and an
+> exact scan, a local embedding model, heading-aware chunks. The embedding model therefore runs
+> in-process; the diagram's "Embedding provider" is that model, not a second vendor.
+
+## Components
+
+```mermaid
+flowchart LR
+    Client -->|API key| API[FastAPI routers<br/>auth, error envelope]
+    API --> SVC[Services<br/>ingest, search, ask<br/>own every transaction]
+    SVC --> DOM[Domain<br/>contracts, chunking,<br/>prompt, citation check]
+    SVC --> DATA[Data<br/>the one ACL-filtered<br/>retrieval query]
+    DATA --> PG[(PostgreSQL + pgvector<br/>documents, chunks, vectors,<br/>budgets, usage, query_log)]
+    SVC --> PROV[Providers<br/>Embedder, AnswerModel<br/>Protocols]
+    PROV -->|timeout, retries,<br/>token cap| EXT[Embedding provider,<br/>Anthropic API]
+```
+
+| Component | Responsibility | Built in |
+|---|---|---|
+| `domain/answers.py`, `domain/errors.py` | Answer, citation and error contracts | Phase 1 |
+| `domain/citations.py` | Pure citation verifier | Phase 1 |
+| `providers/` Protocols and fakes | The only boundary tests replace | Phase 1 |
+| `api/` auth, `/documents` | API keys, upload, list, get, delete, tenant and group isolation | Phase 2 |
+| `domain/chunking.py`, `data/retrieval.py`, `/search` | Heading-aware chunks; the only query that reads vectors | Phase 3 |
+| `domain/prompt.py`, `services/ask.py`, `/ask` | Prompt with fenced sources, answer, verification, abstention | Phase 4 |
+| `eval/` | Golden set, harness, metrics, run records | Phase 5 (schema in phase 1) |
+| Retry and deadline wrapper, budgets, log audit | Provider failures, cost limits, safe logs | Phase 6 |
+| Document update, re-index, isolation matrix | Lifecycle and deletion guarantees | Phase 7 |
+
+## Asking a question
+
+Every numbered step is a point where the request can stop. None of them is built yet.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as API
+    participant B as Budget
+    participant R as Retrieval
+    participant M as AnswerModel
+    participant V as Verifier
+    C->>A: POST /ask (API key, question)
+    A->>A: 1. authenticate
+    A->>B: 2. reserve estimated cost
+    A->>R: 3. embed question, retrieve top-k<br/>WHERE tenant AND caller's groups
+    R-->>A: chunks the caller may read
+    A->>A: 4. best score below threshold?
+    A->>M: 5. fenced sources + question
+    M-->>A: structured reply
+    A->>V: 6. verify each citation
+    V-->>A: verified citations
+    A->>B: 7. record actual cost, release reservation
+    A-->>C: 200 answered or abstained
+```
+
+| # | Failure point | Outcome | Built in |
+|---|---|---|---|
+| 1 | Missing, malformed, unknown or revoked key | 401 `unauthorized`, one body for all four | Phase 2 |
+| 2 | Budget exhausted, or no budget for the period | 429 `budget_exceeded`, no provider call | Phase 6 |
+| 3 | Embedding provider slow or down | 504 `provider_timeout` / 503 `provider_unavailable` | Phase 6 |
+| 3 | A document the caller may not read | Never retrieved: the filter is in the SQL query, not applied after it | Phase 3 |
+| 4 | Nothing close enough | 200 abstained `insufficient_evidence`, no model call | Phase 4 |
+| 5 | Model slow, rate-limited or down | Bounded retries within one deadline, then 504 / 503 | Phase 6 |
+| 5 | Model refuses, or hits the token cap | 200 abstained `refused` / `truncated` | Phase 4 |
+| 5 | Reply does not match the schema | 200 abstained `invalid_model_output` | Phase 4 |
+| 5 | Model says the sources do not answer it | 200 abstained `insufficient_evidence` | Phase 4 |
+| 6 | No citation survives verification | 200 abstained `no_verified_citation` | Phase 4 |
+| 7 | Process dies after reserving | The reservation stays until the period resets (documented limitation) | Phase 6 |
+
+Errors use one envelope, `{"error": {"code": ..., "message": ...}}`. Each code has one fixed
+message and the envelope refuses any other message or field, and validation errors hide their
+input (`tests/unit/test_errors.py`), so an error cannot carry document text, a question or a
+key. That every route builds errors this way is tested with the routes, from phase 2.
+
+## Uploading a document
+
+Validate the bytes (size cap, UTF-8, media type), split into chunks by heading, embed the chunks,
+then store the document, chunks and vectors in one transaction. If any step fails, nothing is
+stored. Built in phases 2 (upload without chunks) and 3 (chunks and vectors).
+
+## Invariants
+
+The rules every phase keeps, and the tests that will prove them:
+
+| Invariant | Proven by | Built in |
+|---|---|---|
+| Authorization before retrieval: tenant and groups are parameters of the only retrieval query | Leak test: a forbidden chunk that is the nearest match is never returned | Phase 3 |
+| A document the caller may not read looks exactly like a missing one | 404 bodies compared byte for byte | Phase 2 |
+| The model only sees chunks the caller may read, and has no tools | Prompt and request tests against fakes | Phase 4 |
+| A citation is returned only if the server verified it | Verifier unit tests; abstention when none survives | Phases 1, 4 |
+| Deleted means unretrievable once the delete commits | Delete, then search and ask | Phase 7 |
+| Every provider call has a timeout, bounded retries, a token cap and a budget reservation | Fault-mode tests with fake providers | Phase 6 |
+| No document text, question, prompt or key in logs, errors or `query_log` | Canary strings across the API test suite | Phase 6 (errors: phase 1) |

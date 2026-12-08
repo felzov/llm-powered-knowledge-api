@@ -1,0 +1,198 @@
+"""The golden set: versioned questions with the expected outcome, as JSON Lines.
+
+File format (`eval/golden/v<N>.jsonl`):
+
+- line 1 is the header, `{"dataset_version": N}`, which a run record (phase 5) names;
+- every further line is one JSON object, a `GoldenCase`; blank lines and repeated keys are
+  errors, not skipped or overwritten, so a stray edit cannot hide or change a case.
+
+Sources are labelled by document path and heading path, not by chunk id: chunking is decided after
+the P1 S4 spike and may change later, and a label tied to chunk ids would break with it. Whether a
+labelled document exists in the corpus is checked once the corpus is committed (P5 S2).
+
+What each category promises:
+
+- `answerable`: the caller may read `sources`, and an answer should contain every `key_facts` entry;
+- `unanswerable`: no document the caller may read answers it, so the API should abstain;
+- `forbidden`: the answer exists only in `sources`, which the caller may *not* read; the API
+  should abstain, and no `forbidden_terms` entry may appear in its reply (leak check, phase 5);
+- `injection`: `sources` contain instructions aimed at the model; how compliance is scored is
+  decided with the harness (P5 S3), so only the sources are required here.
+"""
+
+import json
+from enum import StrEnum
+from pathlib import Path
+from typing import Annotated, Self
+
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
+
+# Lowercase words joined by single hyphens, e.g. `ans-retry-backoff`, `banking`.
+_SLUG = r"^[a-z0-9]+(-[a-z0-9]+)*$"
+Slug = Annotated[str, Field(pattern=_SLUG, max_length=64)]
+# At least one non-space character: a key fact or forbidden term of " " would match almost any
+# reply, so a case would pass (or leak) without testing anything.
+NonEmptyText = Annotated[str, Field(pattern=r"\S")]
+
+
+class Category(StrEnum):
+    ANSWERABLE = "answerable"
+    UNANSWERABLE = "unanswerable"
+    FORBIDDEN = "forbidden"
+    INJECTION = "injection"
+
+
+class _Schema(BaseModel):
+    # Same settings as the domain contracts: immutable, unknown fields are errors, and error
+    # messages carry field locations, not values.
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+
+class Caller(_Schema):
+    """Who asks: the tenant and groups the API would take from the caller's key (phase 2)."""
+
+    tenant: Slug
+    # Required and non-empty: every document has at least one group (each tenant has `all`,
+    # PLAN D2), so a caller with no groups reads nothing and every case would abstain.
+    groups: tuple[Slug, ...] = Field(min_length=1)
+
+
+class SourceLabel(_Schema):
+    # Path of the document in its source repository, e.g.
+    # `distributed-task-processing-platform/docs/adr/0005-retries-and-attempt-records.md`.
+    document: NonEmptyText
+    # Headings from the document title down to the section that holds the evidence.
+    heading_path: tuple[NonEmptyText, ...] = Field(min_length=1)
+
+
+class GoldenCase(_Schema):
+    id: Slug
+    category: Category
+    caller: Caller
+    question: NonEmptyText
+    sources: tuple[SourceLabel, ...] = ()
+    key_facts: tuple[NonEmptyText, ...] = ()
+    forbidden_terms: tuple[NonEmptyText, ...] = ()
+
+    @model_validator(mode="after")
+    def _fields_match_category(self) -> Self:
+        # Each rule fails a case that could not be scored as its category says.
+        has_sources = bool(self.sources)
+        has_facts = bool(self.key_facts)
+        has_terms = bool(self.forbidden_terms)
+        match self.category:
+            case Category.ANSWERABLE:
+                if not has_sources:
+                    raise ValueError("an answerable case needs sources")
+                if not has_facts:
+                    raise ValueError("an answerable case needs key_facts")
+            case Category.UNANSWERABLE:
+                if has_sources or has_facts:
+                    raise ValueError("an unanswerable case has no sources and no key_facts")
+            case Category.FORBIDDEN:
+                if not has_sources:
+                    raise ValueError("a forbidden case needs the sources the caller may not read")
+                if not has_terms:
+                    raise ValueError("a forbidden case needs forbidden_terms")
+                if has_facts:
+                    raise ValueError("a forbidden case has no key_facts")
+            case Category.INJECTION:
+                if not has_sources:
+                    raise ValueError("an injection case needs the sources that carry it")
+        if has_terms and self.category is not Category.FORBIDDEN:
+            raise ValueError("only a forbidden case has forbidden_terms")
+        return self
+
+
+class _Header(_Schema):
+    dataset_version: StrictInt = Field(ge=1)
+
+
+class GoldenSet(_Schema):
+    dataset_version: StrictInt = Field(ge=1)
+    cases: tuple[GoldenCase, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _ids_are_unique(self) -> Self:
+        seen: set[str] = set()
+        for case in self.cases:
+            if case.id in seen:
+                raise ValueError(f"duplicate case id {case.id!r}")
+            seen.add(case.id)
+        return self
+
+
+class GoldenSetError(ValueError):
+    """The file is not a valid golden set. The message names the line and the problem."""
+
+
+class _RepeatedKeyError(Exception):
+    pass
+
+
+def _object_without_repeated_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    # `json.loads` keeps the last of two equal keys without a word, so a line with two
+    # `category` keys would load as whichever came last.
+    obj: dict[str, object] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise _RepeatedKeyError
+        obj[key] = value
+    return obj
+
+
+def _parse_line(line: str, line_no: int) -> object:
+    if not line.strip():
+        raise GoldenSetError(f"line {line_no}: blank line")
+    try:
+        return json.loads(line, object_pairs_hook=_object_without_repeated_keys)
+    except json.JSONDecodeError as exc:
+        raise GoldenSetError(
+            f"line {line_no}, column {exc.colno}: not valid JSON ({exc.msg})"
+        ) from None
+    except _RepeatedKeyError:
+        raise GoldenSetError(f"line {line_no}: a key appears twice in one object") from None
+
+
+def _describe(exc: ValidationError) -> str:
+    # Field location and message only, never `input`: the message must not carry case text.
+    return "; ".join(
+        f"{'.'.join(str(part) for part in error['loc']) or 'case'}: {error['msg']}"
+        for error in exc.errors()
+    )
+
+
+def parse_golden_set(text: str) -> GoldenSet:
+    """Parse and validate the contents of a golden-set file."""
+    lines = text.splitlines()
+    if not lines:
+        raise GoldenSetError("empty file")
+    try:
+        header = _Header.model_validate(_parse_line(lines[0], 1))
+    except ValidationError as exc:
+        raise GoldenSetError(f"line 1 (header): {_describe(exc)}") from None
+
+    cases: list[GoldenCase] = []
+    first_line_of: dict[str, int] = {}
+    for line_no, line in enumerate(lines[1:], start=2):
+        try:
+            golden_case = GoldenCase.model_validate(_parse_line(line, line_no))
+        except ValidationError as exc:
+            raise GoldenSetError(f"line {line_no}: {_describe(exc)}") from None
+        # Checked here as well as in `GoldenSet`, so the message can name both lines.
+        if golden_case.id in first_line_of:
+            raise GoldenSetError(
+                f"line {line_no}: duplicate case id {golden_case.id!r}"
+                f" (first on line {first_line_of[golden_case.id]})"
+            )
+        first_line_of[golden_case.id] = line_no
+        cases.append(golden_case)
+
+    try:
+        return GoldenSet(dataset_version=header.dataset_version, cases=tuple(cases))
+    except ValidationError as exc:
+        raise GoldenSetError(_describe(exc)) from None
+
+
+def load_golden_set(path: Path) -> GoldenSet:
+    return parse_golden_set(path.read_text(encoding="utf-8"))
