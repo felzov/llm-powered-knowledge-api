@@ -7,15 +7,15 @@ only from documents the caller is allowed to read, with citations the server has
 the retrieved text, or abstains when the documents do not contain the answer. Retrieval and answer
 quality are measured against a versioned golden set.
 
-> **Status: phase 1 of 8 (contracts and skeleton) is in progress. Nothing described above is
-> implemented yet.** A portfolio project, not a production service. The goal is explicit, tested
+> **Status: phase 2 of 8 (tenants, API keys, document upload) is in progress. Phase 1 built the
+> contracts; no endpoint described above exists yet.** A portfolio project, not a production service. The goal is explicit, tested
 > behaviour on the risky paths (access control before retrieval, prompt injection from documents,
 > citation correctness, provider failures, cost limits), not feature breadth. It will not claim
 > that hallucinations or prompt injection are eliminated.
 
-**Stack:** Python 3.12+, Pydantic v2, pytest, Ruff, mypy, uv, GitHub Actions. FastAPI,
-PostgreSQL with pgvector, SQLAlchemy 2, a local embedding model and the Anthropic SDK arrive in the
-phases that need them. Why these, and what a spike measured before choosing:
+**Stack:** Python 3.12+, Pydantic v2, SQLAlchemy 2 (async, asyncpg), PostgreSQL with pgvector,
+Docker Compose, pytest, Ruff, mypy, uv, GitHub Actions. FastAPI, Alembic, a local embedding model
+and the Anthropic SDK arrive in the phases that need them. Why these, and what a spike measured before choosing:
 [ADR 0001](docs/adr/0001-retrieval-storage-providers-chunking.md).
 
 ## Getting started
@@ -26,6 +26,18 @@ Requires [uv](https://docs.astral.sh/uv/) (it installs Python 3.12) and GNU Make
 make install   # uv sync
 make check     # lint, format check, mypy --strict, unit tests, as CI runs them
 ```
+
+The integration tests need Docker. They run against a real PostgreSQL and touch only the
+`knowledge_api_test` database:
+
+```bash
+make up                # PostgreSQL (pgvector image) on 127.0.0.1:5435
+make test-integration
+make down              # stops it; the data volume stays
+```
+
+Settings come from environment variables or a local `.env`; `.env.example` lists them with their
+defaults. No setting is needed for the commands above.
 
 ## License
 

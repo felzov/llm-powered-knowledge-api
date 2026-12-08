@@ -1,0 +1,31 @@
+# Local development and CI: one PostgreSQL with the pgvector extension available (ADR 0001).
+services:
+  postgres:
+    # Exact tag, pinned by digest: the image ADR 0001's spike ran against.
+    image: pgvector/pgvector:0.8.7-pg19-trixie@sha256:ace863afa68a13560603dc7366fad0adb4f5ddd0a21c8f06418195f32e03fa08
+    environment:
+      POSTGRES_USER: knowledge_api
+      # A fixed local-development password, not a secret: the port is published on 127.0.0.1 only
+      # and the database holds test data. The same value is the default DATABASE_URL (config.py).
+      POSTGRES_PASSWORD: knowledge_api_local
+      POSTGRES_DB: knowledge_api
+    ports:
+      # Reachable only from this machine. 5435 avoids clashing with another local PostgreSQL.
+      - "127.0.0.1:5435:5432"
+    volumes:
+      # From PostgreSQL 18 the image keeps its data in a version-named directory below
+      # /var/lib/postgresql, so the volume is mounted there, not at .../data.
+      - postgres-data:/var/lib/postgresql
+      # Creates knowledge_api_test on the first start with an empty volume.
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Over TCP on purpose: while the init scripts run, the image's temporary server listens on
+      # its Unix socket only, so this passes only once initialisation (knowledge_api_test) is done.
+      test: ["CMD-SHELL", "pg_isready -U knowledge_api -d knowledge_api -h 127.0.0.1"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+
+volumes:
+  postgres-data:

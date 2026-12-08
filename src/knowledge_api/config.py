@@ -1,0 +1,41 @@
+"""Settings from environment variables, or from a local `.env` file.
+
+All limits and timeouts are explicit here. The defaults are placeholders for the local PostgreSQL
+from `compose.yaml`, not measured values.
+"""
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
+
+# The SQLAlchemy dialect and driver every DATABASE_URL must name. Named explicitly rather than left
+# to SQLAlchemy's default for `postgresql://`, which is a synchronous driver: the engine is async.
+DATABASE_DRIVER = "postgresql+asyncpg"
+
+
+class Settings(BaseSettings):
+    # Unknown keys in `.env` are ignored. Validation errors would otherwise print the values read,
+    # so they are hidden: DATABASE_URL contains the database password.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
+
+    # The default is the local-development database of compose.yaml; its password is not a secret.
+    # SecretStr keeps any real URL out of `repr(settings)` and tracebacks.
+    database_url: SecretStr = SecretStr(
+        "postgresql+asyncpg://knowledge_api:knowledge_api_local@127.0.0.1:5435/knowledge_api"
+    )
+    db_connect_timeout_s: float = Field(default=5.0, gt=0)
+    db_statement_timeout_ms: int = Field(default=5000, gt=0)
+    db_pool_timeout_s: float = Field(default=5.0, gt=0)
+
+    @field_validator("database_url")
+    @classmethod
+    def _names_the_async_driver(cls, value: SecretStr) -> SecretStr:
+        try:
+            url = make_url(value.get_secret_value())
+        except (ArgumentError, ValueError):
+            # A ValueError's text can quote part of the URL (a bad port); this message never does.
+            raise ValueError("DATABASE_URL is not a valid database URL") from None
+        if url.drivername != DATABASE_DRIVER:
+            raise ValueError(f"DATABASE_URL must use the {DATABASE_DRIVER} driver")
+        return value

@@ -34,6 +34,32 @@ jobs:
       - name: Lint, typecheck and unit tests
         run: make check
 
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      # The same compose.yaml as locally, not a service container: one configuration of
+      # PostgreSQL to keep correct instead of two. The Makefile sets TEST_DATABASE_URL to its
+      # test database.
+      - name: Start PostgreSQL
+        run: make up
+
+      - name: Integration tests (PostgreSQL)
+        run: make test-integration
+
+      - name: Service logs on failure
+        if: failure()
+        run: docker compose logs --tail 200
+
   secrets:
     # The gitleaks pre-commit hook only scans staged changes and only where hooks are installed,
     # so CI scans the whole history: a secret removed in a later commit is still leaked.

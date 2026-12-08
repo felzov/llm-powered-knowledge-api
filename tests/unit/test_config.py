@@ -1,0 +1,97 @@
+"""Settings: explicit limits, and a database URL that cannot leak or name the wrong driver."""
+
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from knowledge_api.config import DATABASE_DRIVER, Settings
+
+PASSWORD = "canary-password-9d41"  # gitleaks:allow
+
+
+def settings(**values: object) -> Settings:
+    # `_env_file=None`: a developer's local `.env` must not change what the tests see.
+    return Settings(_env_file=None, **values)  # type: ignore[arg-type]
+
+
+def test_defaults_point_at_the_local_compose_database() -> None:
+    loaded = settings()
+
+    assert loaded.database_url.get_secret_value().startswith(f"{DATABASE_DRIVER}://")
+    assert "127.0.0.1:5435" in loaded.database_url.get_secret_value()
+    assert loaded.db_connect_timeout_s == 5.0
+    assert loaded.db_statement_timeout_ms == 5000
+    assert loaded.db_pool_timeout_s == 5.0
+
+
+def test_values_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"postgresql+asyncpg://app:{PASSWORD}@db.internal/app")
+    monkeypatch.setenv("DB_STATEMENT_TIMEOUT_MS", "250")
+
+    loaded = settings()
+
+    assert loaded.database_url.get_secret_value().endswith("@db.internal/app")
+    assert loaded.db_statement_timeout_ms == 250
+
+
+def test_the_database_url_is_not_shown_by_repr_or_str() -> None:
+    loaded = settings(database_url=f"postgresql+asyncpg://app:{PASSWORD}@db.internal/app")
+
+    assert PASSWORD not in repr(loaded)
+    assert PASSWORD not in str(loaded)
+    assert PASSWORD not in loaded.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"postgresql://app:{PASSWORD}@db.internal/app",
+        f"postgresql+psycopg://app:{PASSWORD}@db.internal/app",
+        f"sqlite+aiosqlite:///{PASSWORD}.db",
+    ],
+)
+def test_a_url_for_another_driver_is_refused_without_quoting_it(url: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        settings(database_url=url)
+
+    assert DATABASE_DRIVER in str(caught.value)
+    assert PASSWORD not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "",
+        "not a url",
+        # A port that is not a number: SQLAlchemy's own error would quote it.
+        f"postgresql+asyncpg://app:x@db.internal:{PASSWORD}/app",
+    ],
+)
+def test_a_malformed_url_is_refused_without_quoting_it(url: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        settings(database_url=url)
+
+    assert "not a valid database URL" in str(caught.value)
+    assert PASSWORD not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "field", ["db_connect_timeout_s", "db_statement_timeout_ms", "db_pool_timeout_s"]
+)
+@pytest.mark.parametrize("value", [0, -1])
+def test_a_timeout_must_be_positive(field: str, value: int) -> None:
+    with pytest.raises(ValidationError):
+        settings(**{field: value})
+
+
+def test_a_local_env_file_is_read_and_its_unknown_keys_are_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `extra="ignore"` matters only for keys in the file (unknown environment variables are
+    # never read), so both settings are proven here: the file is used and a stray key is no error.
+    (tmp_path / ".env").write_text("SOMETHING_ELSE=1\nDB_STATEMENT_TIMEOUT_MS=250\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("DB_STATEMENT_TIMEOUT_MS", raising=False)
+
+    assert Settings().db_statement_timeout_ms == 250
