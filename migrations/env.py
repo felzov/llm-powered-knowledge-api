@@ -4,6 +4,10 @@ The URL and timeouts come from `Settings` (DATABASE_URL), so `make db-migrate` m
 database the application uses. A caller that already holds a connection (the integration tests)
 passes it as `config.attributes["connection"]`; the migration then runs on it, inside its
 transaction.
+
+The application's statement timeout (`DB_STATEMENT_TIMEOUT_MS`) applies to every migration
+statement too. A migration that rewrites or indexes a large table has to raise it for itself
+(`SET LOCAL statement_timeout`), or the server cancels it and the whole migration rolls back.
 """
 
 import asyncio

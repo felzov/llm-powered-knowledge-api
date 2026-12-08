@@ -5,10 +5,10 @@ from typing import Final
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-# The Alembic revision this code is written against; None while there is no migration yet. A unit
+# The Alembic revision this code is written against (None would mean no migration exists). A unit
 # test checks that it is the Alembic head, so adding a migration without updating it fails the
 # tests; `/ready` reports not ready while the database is at any other revision.
-EXPECTED_REVISION: Final[str | None] = None
+EXPECTED_REVISION: Final[str | None] = "0001"
 
 _VERSION_TABLE_EXISTS: Final = text("SELECT to_regclass('alembic_version') IS NOT NULL")
 _SELECT_REVISIONS: Final = text("SELECT version_num FROM alembic_version ORDER BY version_num")

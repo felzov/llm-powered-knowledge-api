@@ -45,7 +45,7 @@ down:
 > docker compose down
 
 # The API on 127.0.0.1:8000. It starts without a database; /ready answers 200 once PostgreSQL is
-# up (`make up`) and at the revision the code expects (`make db-migrate`; none exists yet).
+# up (`make up`) and at the revision the code expects (`make db-migrate`).
 # Uvicorn's access log is off: it prints the full path of every request, and the application
 # writes its own line with the route template instead.
 run:

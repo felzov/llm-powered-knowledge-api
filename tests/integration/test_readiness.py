@@ -54,14 +54,23 @@ def test_a_database_behind_the_expected_revision_is_not_ready(
     db_settings_for: Callable[..., Settings],
 ) -> None:
     # The code expects a revision the database does not have yet: deployed before migrating.
-    async def body(engine: AsyncEngine) -> str | None:
+    # First with no migration applied and the revision the code really expects, then at head
+    # with a revision newer than any that exists.
+    async def body(engine: AsyncEngine) -> tuple[str | None, str | None]:
         await migrate(engine, "down", "base")
-        readiness = DatabaseReadiness(
+        before_migrating = await DatabaseReadiness(
+            engine, timeout_s=READY_TIMEOUT_S
+        ).unready_cause()
+        await migrate(engine, "up", "head")
+        newer_code = DatabaseReadiness(
             engine, timeout_s=READY_TIMEOUT_S, expected_revision="9999_not_applied"
         )
-        return await readiness.unready_cause()
+        return before_migrating, await newer_code.unready_cause()
 
-    assert run_with_engine(db_settings_for(), body) == CAUSE_MIGRATION_MISSING
+    assert run_with_engine(db_settings_for(), body) == (
+        CAUSE_MIGRATION_MISSING,
+        CAUSE_MIGRATION_MISMATCH,
+    )
 
 
 def test_a_database_that_was_never_migrated_has_no_revision(
@@ -69,6 +78,9 @@ def test_a_database_that_was_never_migrated_has_no_revision(
 ) -> None:
     # No version table at all, as on a fresh database: asking for its rows must not fail.
     async def body(engine: AsyncEngine) -> tuple[str | None, str | None]:
+        # Down first: dropping only the version table would leave the migrated tables behind,
+        # and the next upgrade would fail on them.
+        await migrate(engine, "down", "base")
         async with engine.begin() as connection:
             await connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         unmigrated = DatabaseReadiness(engine, timeout_s=READY_TIMEOUT_S, expected_revision=None)

@@ -46,11 +46,12 @@ To run the API against that database:
 make db-migrate        # Alembic: upgrade to the latest revision
 make run               # http://127.0.0.1:8000
 curl http://127.0.0.1:8000/health   # 200 while the process serves HTTP
-curl http://127.0.0.1:8000/ready    # 200 once the database is reachable, else 503
+curl http://127.0.0.1:8000/ready    # 200 once the database is reachable and migrated, else 503
 ```
 
-`/ready` also compares the database's migration revision with the one the code expects. There is
-no migration yet, so for now a database that was never migrated counts as ready.
+`/ready` also compares the database's migration revision with the one the code expects, so it
+answers 503 until `make db-migrate` has run, and again after a deploy whose code expects a newer
+revision than the database has.
 
 Settings come from environment variables or a local `.env`; `.env.example` lists them with their
 defaults. No setting is needed for the commands above.
