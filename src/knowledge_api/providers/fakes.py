@@ -2,7 +2,8 @@
 
 `FakeEmbedder` derives each vector from a hash of the text, so the same text always gets the same
 vector, in any process. Similar texts do *not* get similar vectors: the fake proves the pipeline
-(storage, filtering, ordering), never retrieval quality (CLAUDE.md §10).
+(storage, filtering, ordering), never retrieval quality. Tests with fakes prove the pipeline,
+not the model.
 
 Both fakes record their calls and replay scripted failures, so a test can assert "the model was
 called 0 times" or "the second call timed out".

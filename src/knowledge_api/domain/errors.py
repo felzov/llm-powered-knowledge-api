@@ -32,7 +32,7 @@ MESSAGES: dict[ErrorCode, str] = {
     # The same message for a missing, malformed, unknown or revoked key: the caller learns
     # nothing about which one it was.
     ErrorCode.UNAUTHORIZED: "authentication required",
-    # The same message for a missing and a forbidden resource (CLAUDE.md §8).
+    # The same message for a missing and a forbidden resource, so a caller cannot tell which it was.
     ErrorCode.NOT_FOUND: "not found",
     ErrorCode.PAYLOAD_TOO_LARGE: "the request body is too large",
     ErrorCode.BUDGET_EXCEEDED: "the usage budget for this period is exhausted",

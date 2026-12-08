@@ -52,7 +52,7 @@ def test_committed_golden_set_is_valid() -> None:
     golden = load_golden_set(GOLDEN_V1)
 
     assert golden.dataset_version == 1
-    # At least one case per category that P1 needs; P5 adds more, injection included.
+    # At least one case per category that phase 1 needs; phase 5 adds more, injection included.
     assert {c.category for c in golden.cases} >= {
         Category.ANSWERABLE,
         Category.UNANSWERABLE,

@@ -3,10 +3,10 @@
 An answer is either `Answered` (text plus at least one citation) or `Abstained` (a reason code).
 There is no third shape: an answer without a citation cannot be built, so "answered but
 unsupported" is not representable. Whether a citation is *true* is checked by the citation
-verifier (P1 S5) before an `Answered` is built; this module only fixes the shape.
+verifier (`domain/citations.py`) before an `Answered` is built; this module only fixes the shape.
 
 Provider outages, timeouts and an exhausted budget are not abstentions: the request failed, so
-the API returns an error envelope with an `ErrorCode` instead (decision Q13).
+the API returns an error envelope with an `ErrorCode` instead.
 """
 
 from enum import StrEnum
@@ -45,7 +45,7 @@ class SourceRef(_Contract):
 
     The quote is matched after normalisation (whitespace, Unicode form), so its exact offsets
     inside the chunk are not tracked; the chunk range always resolves (`chunk.text ==
-    document.text[char_start:char_end]`, P3).
+    document.text[char_start:char_end]`, phase 3).
     """
 
     document_id: UUID

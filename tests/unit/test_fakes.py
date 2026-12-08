@@ -146,7 +146,7 @@ def test_answer_model_raises_scripted_errors(error: ProviderError) -> None:
 
 
 def test_answer_model_continues_after_a_scripted_error() -> None:
-    # The shape the P6 retry tests need: a failed attempt, then a good one.
+    # The shape the phase 6 retry tests need: a failed attempt, then a good one.
     reply = answered_reply()
     model = FakeAnswerModel([ProviderTimeoutError(), reply])
 

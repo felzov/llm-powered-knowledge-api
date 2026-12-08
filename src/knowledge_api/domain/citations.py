@@ -45,7 +45,7 @@ from enum import StrEnum
 # sentences of evidence, short enough that "quote the whole chunk" fails and a quote stays
 # checkable by a reader. The minimum (letters and digits only, so punctuation and spaces cannot
 # fill it): about three or four words, so a quote is a phrase, not a common word. Both are
-# provisional until real replies are seen (P1 S4, P5).
+# provisional until the eval has run on real replies (phase 5).
 MAX_QUOTE_CHARS = 500
 MIN_QUOTE_WORD_CHARS = 16
 
@@ -54,7 +54,7 @@ _JOINERS = frozenset("'\u2019-.")
 
 
 class Rejection(StrEnum):
-    """Why a citation was dropped. Counted (never logged with text) by the ask service (P4)."""
+    """Why a citation was dropped. Counted (never logged with text) by the ask service (phase 4)."""
 
     EMPTY_QUOTE = "empty_quote"
     QUOTE_TOO_SHORT = "quote_too_short"
