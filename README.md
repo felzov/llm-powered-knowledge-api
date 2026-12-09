@@ -72,6 +72,7 @@ curl -X POST http://127.0.0.1:8000/documents \
   -H "Document-Groups: staff" \
   --data-binary @README.md
 # 201 {"id": "...", "checksum_sha256": "...", "byte_size": ...}
+# 200 with the same body if the named groups can already read a document with these bytes
 ```
 
 The body is the document, stored byte for byte as sent. The title and the groups that may read
@@ -80,17 +81,32 @@ it travel in headers, not in the URL, because URLs end up in logs.
 | Answer | When |
 |---|---|
 | 401 `unauthorized` | no key, a malformed, unknown or revoked key, or a wrong secret: one identical response |
+| 413 `payload_too_large` | a body over `MAX_DOCUMENT_BYTES` (default 1 MiB, an assumption, not a measured value) |
 | 415 `unsupported_media_type` | not `text/markdown` or `text/plain`, or a charset other than UTF-8 |
 | 422 `missing_title` | no `Document-Title`, or a blank one |
-| 422 `invalid_request` | a title over 200 characters or with anything but printable ASCII |
+| 422 `invalid_request` | a title over 200 characters or with anything but printable ASCII, or a header sent twice |
 | 422 `unknown_group` | no group, a group that does not exist, or one the caller is not in: one identical response |
 | 422 `empty_document` | an empty or whitespace-only body |
 | 422 `invalid_encoding` | a body that is not valid UTF-8, or contains a NUL byte |
 
-Limits today: there is no size cap yet (the next step adds one), uploading the same text twice
-stores it twice, and every principal the seed command creates is also put in its tenant's `all`
-group. Error responses never say which part of the request was wrong beyond the code, and never
-repeat any of it.
+The body is counted while it arrives and reading stops at the cap, so an oversized upload is
+never held in memory whole by the application. A `Content-Length` over the cap is refused
+before the application reads anything; a body without one, or longer than it declared, is still
+counted.
+
+Uploading bytes that every group you name can already read stores nothing: the answer is 200
+with the existing document's id, and that document keeps its own title. So a 200 never means
+less sharing than you asked for, and repeating an upload is safe. If a document with the same
+bytes exists but lacks one of the groups you name, or is one you cannot read at all (another
+tenant's, or another group's in your tenant), it does not count: you get a plain 201 and a new
+document, so an upload never reveals that a hidden document exists.
+
+Limits today: two identical uploads at the same moment can both be stored (nothing locks, and
+no constraint makes the bytes unique); naming a group that an existing copy lacks stores a
+second copy instead of sharing the first; the cap bounds memory, not traffic or time (a client
+may keep sending after a 413, and a stalled upload holds its connection); and every principal
+the seed command creates is also put in its tenant's `all` group. Error responses never say
+which part of the request was wrong beyond the code, and never repeat any of it.
 
 ## License
 

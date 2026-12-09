@@ -87,6 +87,18 @@ Validate the bytes (size cap, UTF-8, media type), split into chunks by heading, 
 then store the document, chunks and vectors in one transaction. If any step fails, nothing is
 stored. Built in phases 2 (upload without chunks) and 3 (chunks and vectors).
 
+The size cap is enforced while reading: the body is counted chunk by chunk and reading stops
+with the chunk that crosses the cap (`api/body.py`). The caller is authenticated and the headers
+are checked before the application reads the first byte of the body.
+
+Bytes that every named group can already read are not stored again: the existing document is
+returned. The named groups are the caller's own, so only a document the caller may read can
+match, and the same bytes in a hidden document are stored as a new one: the answer is no
+different from a first upload. A copy that lacks one of the named groups does not match
+either, so the answer "already there" never means less sharing than was asked for. There is
+deliberately no unique constraint on the checksum: it would make a hidden document's existence
+visible as a conflict.
+
 The queries are hand-written SQL in `data/`, run through SQLAlchemy's engine; there are no ORM
 models. The migrations are the one description of the schema, and each query that decides who
 may read what can be read as the statement PostgreSQL runs.
