@@ -32,6 +32,9 @@ def make_engine(settings: Settings) -> AsyncEngine:
         pool_pre_ping=True,
         # Statement parameters will be document text, titles and key hashes; without this
         # SQLAlchemy quotes them in every error message, and from there in logs. It does not
-        # cover PostgreSQL's own error text, which can quote a rejected value.
+        # cover PostgreSQL's own error text, which can quote a rejected value, and it does not
+        # cover result rows: the `sqlalchemy.engine` logger at DEBUG (or `echo="debug"`) prints
+        # every row a statement returns, and no engine option hides them. Nothing here switches
+        # that level on; it must stay off wherever logs are kept.
         hide_parameters=True,
     )

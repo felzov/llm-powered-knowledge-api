@@ -5,13 +5,13 @@ import logging
 
 import httpx
 import pytest
-from pydantic import SecretStr
 
 from knowledge_api import main
 from knowledge_api.config import Settings
 from knowledge_api.domain.errors import ErrorCode
 from knowledge_api.main import create_app_from_settings
 from tests.api.helpers import (
+    NO_DATABASE,
     FakeReadiness,
     app_log_text,
     assert_is_envelope,
@@ -22,8 +22,6 @@ from tests.api.helpers import (
 CAUSE = "migration_mismatch"
 # Appears only in an exception message: never in a response or a log line.
 MARKER = "zz-MARKER-41d7"
-# Nothing listens on port 1, so a connection is refused at once.
-NO_DATABASE = SecretStr("postgresql+asyncpg://nobody:unused@127.0.0.1:1/no_database_test")
 
 
 def test_health_answers_200() -> None:

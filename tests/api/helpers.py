@@ -11,9 +11,16 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from pydantic import SecretStr
 
+from knowledge_api.config import Settings
+from knowledge_api.data.engine import make_engine
 from knowledge_api.domain.errors import MESSAGES, ErrorCode
 from knowledge_api.main import create_app
+
+# Nothing listens on port 1, so a connection is refused at once. Creating an engine does not
+# connect: the tests in this directory never reach a database.
+NO_DATABASE = SecretStr("postgresql+asyncpg://nobody:unused@127.0.0.1:1/no_database_test")
 
 
 class FakeReadiness:
@@ -32,7 +39,10 @@ class FakeReadiness:
 
 
 def make_app(readiness: FakeReadiness | None = None) -> FastAPI:
-    return create_app(readiness=readiness if readiness is not None else FakeReadiness())
+    engine = make_engine(Settings(_env_file=None, database_url=NO_DATABASE))
+    return create_app(
+        readiness=readiness if readiness is not None else FakeReadiness(), engine=engine
+    )
 
 
 def send(app: FastAPI, method: str, path: str, **kwargs: Any) -> httpx.Response:

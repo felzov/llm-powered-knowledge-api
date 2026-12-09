@@ -7,6 +7,8 @@ import re
 import pytest
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
+from sqlalchemy.exc import OperationalError
+from starlette.requests import Request
 from starlette.types import Message, Receive, Scope, Send
 
 from knowledge_api.api.request_log import RequestLogMiddleware, ResponseIncompleteError
@@ -133,6 +135,53 @@ def test_a_failure_after_the_response_started_is_raised_without_its_message(
     assert SENTINEL not in app_log_text(caplog)
     (line,) = access_lines(caplog)
     assert line.startswith("GET /probe/stream 200 ")
+
+
+def test_a_client_that_disconnects_mid_request_is_not_a_server_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The route reads the body; the client is gone before it arrives.
+    async def reading_app(scope: Scope, receive: Receive, send: Send) -> None:
+        await Request(scope, receive).body()
+
+    async def disconnected() -> Message:
+        return {"type": "http.disconnect"}
+
+    async def no_send(message: Message) -> None:
+        raise AssertionError("nothing is sent to a client that has gone")
+
+    with caplog.at_level(logging.DEBUG):
+        asyncio.run(RequestLogMiddleware(reading_app)(HTTP_SCOPE, disconnected, no_send))
+
+    (record,) = [r for r in caplog.records if r.name == "knowledge_api.api.request_log"]
+    assert record.levelno == logging.INFO
+    assert record.getMessage() == "client disconnected before the request was read"
+    (line,) = access_lines(caplog)
+    assert re.fullmatch(rf"GET unmatched - {DURATION}", line)
+
+
+def test_a_database_error_is_logged_with_its_error_code_and_without_its_message(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class DriverError(Exception):
+        sqlstate = "57014"
+
+    app = make_app()
+
+    async def times_out() -> None:
+        raise OperationalError(f"SELECT '{SENTINEL}'", {"value": SENTINEL}, DriverError(SENTINEL))
+
+    app.add_api_route("/probe/timeout", times_out, methods=["GET"])
+
+    with caplog.at_level(logging.DEBUG):
+        response = send(app, "GET", "/probe/timeout")
+
+    assert response.status_code == 500
+    logged = app_log_text(caplog)
+    # Enough to tell a statement timeout from a bug or an outage.
+    assert "unhandled sqlalchemy.exc.OperationalError:57014" in logged
+    assert SENTINEL not in logged
+    assert SENTINEL not in response.text
 
 
 HTTP_SCOPE: Scope = {"type": "http", "method": "GET", "path": "/", "headers": []}

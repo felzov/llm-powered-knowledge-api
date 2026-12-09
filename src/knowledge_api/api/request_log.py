@@ -6,8 +6,13 @@ caller's input and may carry document ids, titles or a key. Uvicorn's own access
 prints the full path, is switched off (`make run`).
 
 An exception no handler caught is logged here as its type and the stack frames, without its
-message: a message can quote request or database values. The client gets the `internal_error`
-envelope. Starlette's default would re-raise it, and the server would then log the full message.
+message: a message can quote request or database values. A database error also shows
+PostgreSQL's error code, so an outage can be told from a bug. The client gets the
+`internal_error` envelope. Starlette's default would re-raise it, and the server would then log
+the full message.
+
+A client that goes away while its request is being read is not a server error: it is logged as
+one INFO line, nothing is sent, and the access line shows no status.
 """
 
 import logging
@@ -15,9 +20,11 @@ import time
 import traceback
 from typing import Final
 
+from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from knowledge_api.api.errors import error_response
+from knowledge_api.data.errors import describe_error
 from knowledge_api.domain.errors import ErrorCode
 
 access_logger = logging.getLogger("knowledge_api.access")
@@ -92,8 +99,12 @@ async def _fails(app: ASGIApp, scope: Scope, receive: Receive, send: Send, what:
     """Run `app`; if it raises, log the exception's type and frames and return True."""
     try:
         await app(scope, receive, send)
+    except ClientDisconnect:
+        # The caller hung up mid-request. There is nobody to answer and nothing to fix.
+        logger.info("client disconnected before the request was read")
+        return False
     except Exception as exc:
         frames = "".join(traceback.format_tb(exc.__traceback__))
-        logger.error("%s %s\n%s", what, type(exc).__name__, frames)
+        logger.error("%s %s\n%s", what, describe_error(exc), frames)
         return True
     return False

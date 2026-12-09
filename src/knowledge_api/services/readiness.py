@@ -12,6 +12,7 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from knowledge_api.data.errors import sqlstate_of
 from knowledge_api.data.revision import EXPECTED_REVISION, select_migration_revisions
 
 CAUSE_DB_TIMEOUT: Final = "db_timeout"
@@ -67,5 +68,5 @@ class DatabaseReadiness:
 def _with_sqlstate(cause: str, exc: DBAPIError) -> str:
     # PostgreSQL's five-character error class and code, which tells an outage from a
     # misconfiguration. Never the driver's message: that could carry stored values.
-    sqlstate = getattr(exc.orig, "sqlstate", None)
-    return f"{cause}:{sqlstate}" if isinstance(sqlstate, str) else cause
+    sqlstate = sqlstate_of(exc)
+    return f"{cause}:{sqlstate}" if sqlstate is not None else cause

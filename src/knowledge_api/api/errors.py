@@ -58,8 +58,13 @@ def error_response(code: ErrorCode, headers: Mapping[str, str] | None = None) ->
 # Starlette selects a handler by exception class, so each cast below only narrows the type.
 
 
+# A 401 names the scheme the client has to use (RFC 9110). A fixed value, nothing from the request.
+_CHALLENGE: Final[Mapping[str, str]] = MappingProxyType({"WWW-Authenticate": "Bearer"})
+
+
 async def _handle_domain_error(request: Request, exc: Exception) -> JSONResponse:
-    return error_response(cast(DomainError, exc).code)
+    code = cast(DomainError, exc).code
+    return error_response(code, headers=_CHALLENGE if code is ErrorCode.UNAUTHORIZED else None)
 
 
 async def _handle_validation_error(request: Request, exc: Exception) -> JSONResponse:

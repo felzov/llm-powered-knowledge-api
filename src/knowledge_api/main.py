@@ -1,6 +1,7 @@
 """Application factories.
 
-`create_app(readiness=...)`: the caller owns what it passes. The tests use it with fakes.
+`create_app(readiness=..., engine=...)`: the caller owns what it passes and disposes of the
+engine. The tests use it, with a fake readiness check where they need one.
 
 `create_app_from_settings()`: what `make run` serves (`uvicorn --factory`). Its lifespan creates
 the engine from settings on startup and disposes of it on shutdown, after the server has stopped
@@ -14,6 +15,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from knowledge_api.api import health
 from knowledge_api.api.dependencies import ReadinessProbe
@@ -21,6 +23,7 @@ from knowledge_api.api.errors import register_error_handlers
 from knowledge_api.api.request_log import RequestLogMiddleware
 from knowledge_api.config import Settings
 from knowledge_api.data.engine import make_engine
+from knowledge_api.services.auth import Authenticator
 from knowledge_api.services.readiness import DatabaseReadiness
 
 type Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
@@ -29,9 +32,9 @@ _APP_LOGGER = "knowledge_api"
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 
 
-def create_app(*, readiness: ReadinessProbe) -> FastAPI:
+def create_app(*, readiness: ReadinessProbe, engine: AsyncEngine) -> FastAPI:
     app = _new_app(lifespan=None)
-    app.state.readiness = readiness
+    _set_state(app, readiness, engine)
     return app
 
 
@@ -43,7 +46,7 @@ def create_app_from_settings(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = make_engine(resolved)
-        app.state.readiness = DatabaseReadiness(engine, timeout_s=resolved.ready_timeout_s)
+        _set_state(app, DatabaseReadiness(engine, timeout_s=resolved.ready_timeout_s), engine)
         try:
             yield
         finally:
@@ -51,6 +54,12 @@ def create_app_from_settings(settings: Settings | None = None) -> FastAPI:
             await engine.dispose()
 
     return _new_app(lifespan)
+
+
+def _set_state(app: FastAPI, readiness: ReadinessProbe, engine: AsyncEngine) -> None:
+    # What the dependencies in `api/dependencies.py` read. The services share the one engine.
+    app.state.readiness = readiness
+    app.state.authenticator = Authenticator(engine)
 
 
 def _new_app(lifespan: Lifespan | None) -> FastAPI:
