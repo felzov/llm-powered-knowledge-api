@@ -17,13 +17,14 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from knowledge_api.api import health
+from knowledge_api.api import documents, health
 from knowledge_api.api.dependencies import ReadinessProbe
 from knowledge_api.api.errors import register_error_handlers
 from knowledge_api.api.request_log import RequestLogMiddleware
 from knowledge_api.config import Settings
 from knowledge_api.data.engine import make_engine
 from knowledge_api.services.auth import Authenticator
+from knowledge_api.services.documents import DocumentService
 from knowledge_api.services.readiness import DatabaseReadiness
 
 type Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
@@ -60,6 +61,7 @@ def _set_state(app: FastAPI, readiness: ReadinessProbe, engine: AsyncEngine) -> 
     # What the dependencies in `api/dependencies.py` read. The services share the one engine.
     app.state.readiness = readiness
     app.state.authenticator = Authenticator(engine)
+    app.state.documents = DocumentService(engine)
 
 
 def _new_app(lifespan: Lifespan | None) -> FastAPI:
@@ -69,6 +71,7 @@ def _new_app(lifespan: Lifespan | None) -> FastAPI:
     register_error_handlers(app)
     app.add_middleware(RequestLogMiddleware)
     app.include_router(health.router)
+    app.include_router(documents.router)
     return app
 
 

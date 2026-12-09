@@ -6,6 +6,7 @@ from fastapi import Depends, Request
 
 from knowledge_api.domain.principal import Principal
 from knowledge_api.services.auth import Authenticator
+from knowledge_api.services.documents import DocumentService
 
 
 class ReadinessProbe(Protocol):
@@ -26,5 +27,11 @@ async def _principal(request: Request) -> Principal:
     return await authenticator.authenticate(request.headers.get("authorization"))
 
 
+def _documents(request: Request) -> DocumentService:
+    service: DocumentService = request.app.state.documents
+    return service
+
+
 AppReadiness = Annotated[ReadinessProbe, Depends(_readiness)]
+AppDocuments = Annotated[DocumentService, Depends(_documents)]
 CurrentPrincipal = Annotated[Principal, Depends(_principal)]

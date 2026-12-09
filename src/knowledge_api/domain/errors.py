@@ -22,6 +22,11 @@ class ErrorCode(StrEnum):
     NOT_FOUND = "not_found"
     METHOD_NOT_ALLOWED = "method_not_allowed"
     PAYLOAD_TOO_LARGE = "payload_too_large"
+    UNSUPPORTED_MEDIA_TYPE = "unsupported_media_type"
+    INVALID_ENCODING = "invalid_encoding"
+    EMPTY_DOCUMENT = "empty_document"
+    MISSING_TITLE = "missing_title"
+    UNKNOWN_GROUP = "unknown_group"
     BUDGET_EXCEEDED = "budget_exceeded"
     PROVIDER_UNAVAILABLE = "provider_unavailable"
     PROVIDER_TIMEOUT = "provider_timeout"
@@ -38,6 +43,13 @@ MESSAGES: dict[ErrorCode, str] = {
     ErrorCode.NOT_FOUND: "not found",
     ErrorCode.METHOD_NOT_ALLOWED: "method not allowed",
     ErrorCode.PAYLOAD_TOO_LARGE: "the request body is too large",
+    ErrorCode.UNSUPPORTED_MEDIA_TYPE: "the content type must be text/markdown or text/plain, UTF-8",
+    ErrorCode.INVALID_ENCODING: "the document is not valid UTF-8 text",
+    ErrorCode.EMPTY_DOCUMENT: "the document is empty",
+    ErrorCode.MISSING_TITLE: "a document title is required",
+    # The same message for a group that does not exist and one the caller is not in, so group
+    # names cannot be probed.
+    ErrorCode.UNKNOWN_GROUP: "unknown group",
     ErrorCode.BUDGET_EXCEEDED: "the usage budget for this period is exhausted",
     ErrorCode.PROVIDER_UNAVAILABLE: "the model provider is unavailable, try again later",
     ErrorCode.PROVIDER_TIMEOUT: "the model provider did not answer in time",
