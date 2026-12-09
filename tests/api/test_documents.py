@@ -84,4 +84,10 @@ def test_the_upload_route_is_described_for_the_generated_documentation() -> None
         "Document-Title",
         "Document-Groups",
     }
-    assert {"201", "401", "415", "422"} <= set(operation["responses"])
+    assert {"200", "201", "401", "413", "415", "422"} <= set(operation["responses"])
+    # Both successes have the same body.
+    schemas = [
+        operation["responses"][code]["content"]["application/json"]["schema"]
+        for code in ("200", "201")
+    ]
+    assert schemas[0] == schemas[1] == {"$ref": "#/components/schemas/DocumentCreated"}

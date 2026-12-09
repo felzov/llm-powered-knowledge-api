@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     # given up after this long, so a probe answers in bounded time.
     ready_timeout_s: float = Field(default=2.0, gt=0)
 
+    # The largest document an upload may carry, in bytes of the request body: 1 MiB. An
+    # assumption until a real corpus has been loaded, not a measured value.
+    max_document_bytes: int = Field(default=1_048_576, gt=0)
+
     # For this application's own loggers (`knowledge_api.*`).
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 

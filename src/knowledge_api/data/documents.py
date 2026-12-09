@@ -21,6 +21,19 @@ _SELECT_OWN_GROUPS: Final = text(
     bindparam("group_ids", type_=ARRAY(PG_UUID(as_uuid=True))),
     bindparam("slugs", type_=ARRAY(Text)),
 )
+# The oldest document with these bytes that is already linked to every one of the given
+# groups. The groups are the caller's own (`select_own_group_ids`), so such a document is one
+# the caller may read; a document with the same bytes that the caller may not read is not
+# found, exactly as if it did not exist. The link's key is (document, group), so counting the
+# matching links counts the matching groups.
+_SELECT_SHARED_DUPLICATE: Final = text(
+    "SELECT d.id FROM documents d "
+    "WHERE d.tenant_id = :tenant_id AND d.checksum_sha256 = :checksum_sha256 "
+    "AND (SELECT count(*) FROM document_groups dg "
+    "WHERE dg.tenant_id = d.tenant_id AND dg.document_id = d.id "
+    "AND dg.group_id = ANY(:group_ids)) = cardinality(:group_ids) "
+    "ORDER BY d.created_at, d.id LIMIT 1"
+).bindparams(bindparam("group_ids", type_=ARRAY(PG_UUID(as_uuid=True))))
 _INSERT_DOCUMENT: Final = text(
     "INSERT INTO documents "
     "(tenant_id, title, media_type, content, checksum_sha256, byte_size, created_by) "
@@ -45,6 +58,31 @@ async def select_own_group_ids(
         },
     )
     return [UUID(str(group_id)) for group_id in result.scalars()]
+
+
+async def select_shared_duplicate(
+    connection: AsyncConnection,
+    principal: Principal,
+    checksum_sha256: str,
+    group_ids: Collection[UUID],
+) -> UUID | None:
+    """The oldest document of the caller's tenant with this checksum in all of `group_ids`.
+
+    `group_ids` must be groups the caller is in, and not empty: no groups would match every
+    document of the tenant.
+    """
+    if not group_ids:
+        raise ValueError("a duplicate is looked up among at least one group")
+    result = await connection.execute(
+        _SELECT_SHARED_DUPLICATE,
+        {
+            "tenant_id": principal.tenant_id,
+            "checksum_sha256": checksum_sha256,
+            "group_ids": sorted(group_ids),
+        },
+    )
+    document_id = result.scalar_one_or_none()
+    return UUID(str(document_id)) if document_id is not None else None
 
 
 async def insert_document(

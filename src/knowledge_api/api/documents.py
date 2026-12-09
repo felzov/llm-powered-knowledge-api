@@ -3,16 +3,21 @@
 The title and the groups travel in headers, not in the query string: URLs end up in access logs
 and browser history, headers do not. The route reads the request itself instead of declaring
 parameters, so nothing here goes through the framework's validation, and every refusal is one of
-the fixed error codes.
+the fixed error codes. The body is read last and only up to the size cap.
+
+201 means this upload stored the document. 200 means a document with the same bytes was
+already readable by every group the request names: that one is returned, and nothing was
+stored or changed.
 """
 
 from typing import Final
 from uuid import UUID
 
-from fastapi import APIRouter, Request, status
+from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel
 
-from knowledge_api.api.dependencies import AppDocuments, CurrentPrincipal
+from knowledge_api.api.body import read_capped
+from knowledge_api.api.dependencies import AppDocuments, CurrentPrincipal, MaxDocumentBytes
 from knowledge_api.api.errors import ERROR_RESPONSE
 from knowledge_api.domain.documents import new_document, parse_upload_headers
 from knowledge_api.domain.errors import DomainError, ErrorCode
@@ -24,7 +29,7 @@ _TEXT: Final = {"schema": {"type": "string"}}
 _UPLOAD_OPENAPI: Final[dict[str, object]] = {
     "requestBody": {
         "required": True,
-        "description": "The document text, UTF-8, stored exactly as sent.",
+        "description": "The document text, UTF-8, stored exactly as sent. Size-capped.",
         "content": {"text/markdown": _TEXT, "text/plain": _TEXT},
     },
     "parameters": [
@@ -69,17 +74,28 @@ class DocumentCreated(BaseModel):
     status_code=status.HTTP_201_CREATED,
     summary="Upload a Markdown or plain-text document",
     responses={
-        code: ERROR_RESPONSE
-        for code in (
-            status.HTTP_401_UNAUTHORIZED,
-            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-        )
+        status.HTTP_200_OK: {
+            "model": DocumentCreated,
+            "description": "Every named group can already read a document with these bytes.",
+        },
+        **{
+            code: ERROR_RESPONSE
+            for code in (
+                status.HTTP_401_UNAUTHORIZED,
+                status.HTTP_413_CONTENT_TOO_LARGE,
+                status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+            )
+        },
     },
     openapi_extra=_UPLOAD_OPENAPI,
 )
 async def upload_document(
-    request: Request, principal: CurrentPrincipal, documents: AppDocuments
+    request: Request,
+    response: Response,
+    principal: CurrentPrincipal,
+    documents: AppDocuments,
+    max_document_bytes: MaxDocumentBytes,
 ) -> DocumentCreated:
     headers = parse_upload_headers(
         content_type=_single_header(request, "content-type"),
@@ -87,8 +103,15 @@ async def upload_document(
         groups=_single_header(request, "document-groups"),
     )
     # Read only after the caller is authenticated and the headers are accepted.
-    document = new_document(headers, await request.body())
-    document_id = await documents.create(principal, document)
+    body = await read_capped(
+        request.stream(),
+        declared_length=_single_header(request, "content-length"),
+        cap=max_document_bytes,
+    )
+    document = new_document(headers, body)
+    stored = await documents.create(principal, document)
+    if not stored.created:
+        response.status_code = status.HTTP_200_OK
     return DocumentCreated(
-        id=document_id, checksum_sha256=document.checksum_sha256, byte_size=document.byte_size
+        id=stored.id, checksum_sha256=document.checksum_sha256, byte_size=document.byte_size
     )

@@ -12,6 +12,7 @@ checksum and the size describe the bytes as they were sent.
 import hashlib
 from dataclasses import dataclass, field
 from typing import Final
+from uuid import UUID
 
 from knowledge_api.domain.errors import DomainError, ErrorCode
 from knowledge_api.domain.slugs import is_slug
@@ -43,6 +44,14 @@ class NewDocument:
     content: str = field(repr=False)
     checksum_sha256: str
     byte_size: int
+
+
+@dataclass(frozen=True)
+class StoredDocument:
+    """The outcome of an upload: the document's id, and whether this upload created it."""
+
+    id: UUID
+    created: bool
 
 
 def parse_upload_headers(

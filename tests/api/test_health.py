@@ -82,6 +82,18 @@ def test_a_failing_check_answers_503_and_logs_its_type_without_its_message(
     assert MARKER not in response.text
 
 
+def test_the_served_app_takes_its_document_size_cap_from_settings() -> None:
+    app = create_app_from_settings(
+        Settings(_env_file=None, database_url=NO_DATABASE, max_document_bytes=7)
+    )
+
+    async def scenario() -> int:
+        async with app.router.lifespan_context(app):
+            return int(app.state.max_document_bytes)
+
+    assert asyncio.run(scenario()) == 7
+
+
 def test_the_served_app_starts_without_a_database_and_reports_not_ready(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

@@ -1,7 +1,7 @@
 """Application factories.
 
-`create_app(readiness=..., engine=...)`: the caller owns what it passes and disposes of the
-engine. The tests use it, with a fake readiness check where they need one.
+`create_app(readiness=..., engine=..., max_document_bytes=...)`: the caller owns what it passes
+and disposes of the engine. The tests use it, with a fake readiness check where they need one.
 
 `create_app_from_settings()`: what `make run` serves (`uvicorn --factory`). Its lifespan creates
 the engine from settings on startup and disposes of it on shutdown, after the server has stopped
@@ -33,9 +33,11 @@ _APP_LOGGER = "knowledge_api"
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 
 
-def create_app(*, readiness: ReadinessProbe, engine: AsyncEngine) -> FastAPI:
+def create_app(
+    *, readiness: ReadinessProbe, engine: AsyncEngine, max_document_bytes: int
+) -> FastAPI:
     app = _new_app(lifespan=None)
-    _set_state(app, readiness, engine)
+    _set_state(app, readiness, engine, max_document_bytes)
     return app
 
 
@@ -47,7 +49,12 @@ def create_app_from_settings(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = make_engine(resolved)
-        _set_state(app, DatabaseReadiness(engine, timeout_s=resolved.ready_timeout_s), engine)
+        _set_state(
+            app,
+            DatabaseReadiness(engine, timeout_s=resolved.ready_timeout_s),
+            engine,
+            resolved.max_document_bytes,
+        )
         try:
             yield
         finally:
@@ -57,9 +64,12 @@ def create_app_from_settings(settings: Settings | None = None) -> FastAPI:
     return _new_app(lifespan)
 
 
-def _set_state(app: FastAPI, readiness: ReadinessProbe, engine: AsyncEngine) -> None:
+def _set_state(
+    app: FastAPI, readiness: ReadinessProbe, engine: AsyncEngine, max_document_bytes: int
+) -> None:
     # What the dependencies in `api/dependencies.py` read. The services share the one engine.
     app.state.readiness = readiness
+    app.state.max_document_bytes = max_document_bytes
     app.state.authenticator = Authenticator(engine)
     app.state.documents = DocumentService(engine)
 

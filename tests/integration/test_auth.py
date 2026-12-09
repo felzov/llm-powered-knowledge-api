@@ -27,7 +27,7 @@ KEY_SHAPE = r"kapi_[0-9a-f]{16}_[0-9a-f]{64}"
 
 
 def add_whoami(app: FastAPI) -> None:
-    """A route that needs a principal and says who it got. No real route needs one yet."""
+    """A route that needs a principal and only says who it got."""
 
     async def whoami(principal: CurrentPrincipal) -> dict[str, Any]:
         return {

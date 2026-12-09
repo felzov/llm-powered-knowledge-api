@@ -39,9 +39,12 @@ class FakeReadiness:
 
 
 def make_app(readiness: FakeReadiness | None = None) -> FastAPI:
-    engine = make_engine(Settings(_env_file=None, database_url=NO_DATABASE))
+    settings = Settings(_env_file=None, database_url=NO_DATABASE)
+    engine = make_engine(settings)
     return create_app(
-        readiness=readiness if readiness is not None else FakeReadiness(), engine=engine
+        readiness=readiness if readiness is not None else FakeReadiness(),
+        engine=engine,
+        max_document_bytes=settings.max_document_bytes,
     )
 
 

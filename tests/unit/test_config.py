@@ -24,17 +24,20 @@ def test_defaults_point_at_the_local_compose_database() -> None:
     assert loaded.db_statement_timeout_ms == 5000
     assert loaded.db_pool_timeout_s == 5.0
     assert loaded.ready_timeout_s == 2.0
+    assert loaded.max_document_bytes == 1024 * 1024
     assert loaded.log_level == "INFO"
 
 
 def test_values_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATABASE_URL", f"postgresql+asyncpg://app:{PASSWORD}@db.internal/app")
     monkeypatch.setenv("DB_STATEMENT_TIMEOUT_MS", "250")
+    monkeypatch.setenv("MAX_DOCUMENT_BYTES", "2048")
 
     loaded = settings()
 
     assert loaded.database_url.get_secret_value().endswith("@db.internal/app")
     assert loaded.db_statement_timeout_ms == 250
+    assert loaded.max_document_bytes == 2048
 
 
 def test_the_database_url_is_not_shown_by_repr_or_str() -> None:
@@ -80,10 +83,16 @@ def test_a_malformed_url_is_refused_without_quoting_it(url: str) -> None:
 
 @pytest.mark.parametrize(
     "field",
-    ["db_connect_timeout_s", "db_statement_timeout_ms", "db_pool_timeout_s", "ready_timeout_s"],
+    [
+        "db_connect_timeout_s",
+        "db_statement_timeout_ms",
+        "db_pool_timeout_s",
+        "ready_timeout_s",
+        "max_document_bytes",
+    ],
 )
 @pytest.mark.parametrize("value", [0, -1])
-def test_a_timeout_must_be_positive(field: str, value: int) -> None:
+def test_a_timeout_or_limit_must_be_positive(field: str, value: int) -> None:
     with pytest.raises(ValidationError):
         settings(**{field: value})
 

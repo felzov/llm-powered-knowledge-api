@@ -40,7 +40,9 @@ def run_api[T](
             await migrate(engine, "down", "base")
             await migrate(engine, "up", "head")
         app = create_app(
-            readiness=DatabaseReadiness(engine, timeout_s=READY_TIMEOUT_S), engine=engine
+            readiness=DatabaseReadiness(engine, timeout_s=READY_TIMEOUT_S),
+            engine=engine,
+            max_document_bytes=settings.max_document_bytes,
         )
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:

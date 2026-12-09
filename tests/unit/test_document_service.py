@@ -1,17 +1,29 @@
 """What the document service decides before it needs a database."""
 
 import asyncio
+from typing import cast
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from knowledge_api.config import Settings
+from knowledge_api.data.documents import select_shared_duplicate
 from knowledge_api.data.engine import make_engine
 from knowledge_api.domain.documents import NewDocument
 from knowledge_api.domain.errors import DomainError, ErrorCode
 from knowledge_api.domain.principal import Principal
 from knowledge_api.services.documents import DocumentService
 from tests.api.helpers import NO_DATABASE
+
+
+def test_a_duplicate_is_never_looked_up_among_no_groups() -> None:
+    # No groups would match every document of the tenant. Refused before any statement, so
+    # the connection is never used.
+    principal = Principal(id=uuid4(), tenant_id=uuid4(), group_ids=frozenset({uuid4()}))
+
+    with pytest.raises(ValueError, match="at least one group"):
+        asyncio.run(select_shared_duplicate(cast(AsyncConnection, None), principal, "a" * 64, []))
 
 
 def document(group_slugs: frozenset[str]) -> NewDocument:

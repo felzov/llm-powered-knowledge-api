@@ -32,6 +32,12 @@ def _documents(request: Request) -> DocumentService:
     return service
 
 
+def _max_document_bytes(request: Request) -> int:
+    cap: int = request.app.state.max_document_bytes
+    return cap
+
+
 AppReadiness = Annotated[ReadinessProbe, Depends(_readiness)]
+MaxDocumentBytes = Annotated[int, Depends(_max_document_bytes)]
 AppDocuments = Annotated[DocumentService, Depends(_documents)]
 CurrentPrincipal = Annotated[Principal, Depends(_principal)]
