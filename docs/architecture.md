@@ -2,8 +2,9 @@
 
 > **Target design.** Phase 2 of 8 is in progress: of everything below, only the contracts exist
 > (answer and error shapes, the citation verifier, the provider Protocols with their fakes, the
-> golden-set schema), plus the app skeleton: error handlers, the request log, `/health` and
-> `/ready`. The "Built in" column says which phase builds each part. Vector storage, the
+> golden-set schema), plus the app skeleton (error handlers, the request log, `/health` and
+> `/ready`), the tables for tenants, groups, keys and documents, API-key authentication and
+> `POST /documents`. The "Built in" column says which phase builds each part. Vector storage, the
 > embedding source and chunking are decided in
 > [ADR 0001](adr/0001-retrieval-storage-providers-chunking.md): PostgreSQL with pgvector and an
 > exact scan, a local embedding model, heading-aware chunks. The embedding model therefore runs
@@ -85,6 +86,10 @@ key. Unknown routes, wrong methods, invalid input and unexpected exceptions get 
 Validate the bytes (size cap, UTF-8, media type), split into chunks by heading, embed the chunks,
 then store the document, chunks and vectors in one transaction. If any step fails, nothing is
 stored. Built in phases 2 (upload without chunks) and 3 (chunks and vectors).
+
+The queries are hand-written SQL in `data/`, run through SQLAlchemy's engine; there are no ORM
+models. The migrations are the one description of the schema, and each query that decides who
+may read what can be read as the statement PostgreSQL runs.
 
 ## Invariants
 

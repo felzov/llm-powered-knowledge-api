@@ -8,8 +8,9 @@ the retrieved text, or abstains when the documents do not contain the answer. Re
 quality are measured against a versioned golden set.
 
 > **Status: phase 2 of 8 (tenants, API keys, document upload) is in progress. So far the API
-> serves only `/health` and `/ready`, plus FastAPI's generated documentation (`/docs`, `/redoc`,
-> `/openapi.json`); no endpoint described above exists yet.** A portfolio project, not a
+> authenticates API keys and stores uploaded documents (`POST /documents`), next to `/health`,
+> `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`, `/openapi.json`). Documents
+> cannot be listed, read, deleted, searched or asked about yet.** A portfolio project, not a
 > production service. The goal is explicit, tested behaviour on the risky paths (access control
 > before retrieval, prompt injection from documents, citation correctness, provider failures,
 > cost limits), not feature breadth. It will not claim that hallucinations or prompt injection
@@ -55,6 +56,41 @@ revision than the database has.
 
 Settings come from environment variables or a local `.env`; `.env.example` lists them with their
 defaults. No setting is needed for the commands above.
+
+## Uploading a document
+
+There is no sign-up and no key endpoint: a key is issued from the command line, printed once, and
+stored only as a SHA-256 hash.
+
+```bash
+KEY=$(make -s seed TENANT=acme PRINCIPAL=alice GROUPS=staff)   # creates what is missing
+
+curl -X POST http://127.0.0.1:8000/documents \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: text/markdown" \
+  -H "Document-Title: Runbook" \
+  -H "Document-Groups: staff" \
+  --data-binary @README.md
+# 201 {"id": "...", "checksum_sha256": "...", "byte_size": ...}
+```
+
+The body is the document, stored byte for byte as sent. The title and the groups that may read
+it travel in headers, not in the URL, because URLs end up in logs.
+
+| Answer | When |
+|---|---|
+| 401 `unauthorized` | no key, a malformed, unknown or revoked key, or a wrong secret: one identical response |
+| 415 `unsupported_media_type` | not `text/markdown` or `text/plain`, or a charset other than UTF-8 |
+| 422 `missing_title` | no `Document-Title`, or a blank one |
+| 422 `invalid_request` | a title over 200 characters or with anything but printable ASCII |
+| 422 `unknown_group` | no group, a group that does not exist, or one the caller is not in: one identical response |
+| 422 `empty_document` | an empty or whitespace-only body |
+| 422 `invalid_encoding` | a body that is not valid UTF-8, or contains a NUL byte |
+
+Limits today: there is no size cap yet (the next step adds one), uploading the same text twice
+stores it twice, and every principal the seed command creates is also put in its tenant's `all`
+group. Error responses never say which part of the request was wrong beyond the code, and never
+repeat any of it.
 
 ## License
 

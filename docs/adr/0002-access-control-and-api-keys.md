@@ -91,6 +91,14 @@ the auth dependency and the document endpoints in the rest of phase 2, each with
   document that exists but is hidden than for one that does not exist. Rule 2 is about response
   content, not about timing.
 - **Key rotation and expiry.** A key is valid until revoked by hand.
+- **The database library's debug logging.** Statement parameters are hidden from SQLAlchemy's
+  log and error messages, but its `sqlalchemy.engine` logger at DEBUG prints every row a
+  statement returns, and no option hides those. The application never enables that level, and
+  its own `LOG_LEVEL` does not reach it; an operator who switches it on by hand gets key hashes
+  in the log today and document text once documents can be read back.
+- **A database outage during a request.** It is answered with a 500 `internal_error`, the same
+  as a bug, although `/ready` reports 503 at that moment. The log line names the exception type
+  and PostgreSQL's error code, so an operator can tell them apart; a client cannot.
 - **Database roles.** The application connects as one role that can read every tenant's rows;
   rule 1 is enforced by the application's queries, not by the database (see the first
   alternative).
