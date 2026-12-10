@@ -54,23 +54,46 @@ def run_api[T](
 _CAPTURE_PROBE = "capture-probe-debug-line"
 
 
+class _SeenResultRows(logging.Filter):
+    """Notes what SQLAlchemy logs at DEBUG, before the engine's own filter drops it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.rows: list[str] = []
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.levelno <= logging.DEBUG:
+            self.rows.append(record.getMessage())
+        return True
+
+
 @contextmanager
-def capturing_all_logs(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
-    """Capture every logger at DEBUG, and SQLAlchemy's statements with their parameters.
+def capturing_all_logs(caplog: pytest.LogCaptureFixture) -> Iterator[list[str]]:
+    """Capture every logger at DEBUG, SQLAlchemy's included.
 
     Enter it before the engine exists: an engine decides when it is created what it logs.
-    SQLAlchemy pins its own logger to WARNING on import, so it is named separately, at INFO:
-    at DEBUG it prints every result row, which nothing in the application can hide.
+    SQLAlchemy pins its own logger to WARNING on import, so it is named separately. At DEBUG
+    it prints every result row; the engine's filter is what keeps them out of the log.
+
+    Yields the result rows SQLAlchemy tried to log, seen by a filter placed before the
+    engine's. A test that asserts a value is absent from the log should first find it there:
+    otherwise the log could not have held it, and its absence proves nothing.
 
     The order matters. Each `at_level` also sets the level of the capturing handler, so the
-    DEBUG one must come last or every DEBUG record is dropped.
+    root one must come last or DEBUG records of other loggers are dropped.
     """
-    with (
-        caplog.at_level(logging.INFO, logger="sqlalchemy.engine"),
-        caplog.at_level(logging.DEBUG),
-    ):
-        logging.getLogger("knowledge_api.capture_probe").debug(_CAPTURE_PROBE)
-        yield
+    engine_logger = logging.getLogger("sqlalchemy.engine.Engine")
+    seen = _SeenResultRows()
+    engine_logger.filters.insert(0, seen)
+    try:
+        with (
+            caplog.at_level(logging.DEBUG, logger="sqlalchemy.engine"),
+            caplog.at_level(logging.DEBUG),
+        ):
+            logging.getLogger("knowledge_api.capture_probe").debug(_CAPTURE_PROBE)
+            yield seen.rows
+    finally:
+        engine_logger.removeFilter(seen)
 
 
 def captured_log_text(caplog: pytest.LogCaptureFixture) -> str:

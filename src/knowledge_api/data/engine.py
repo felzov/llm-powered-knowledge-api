@@ -12,12 +12,40 @@ answer never arrives, nothing here ends the wait: a client-side deadline per req
 with the request handling that needs it.
 """
 
+import logging
+
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from knowledge_api.config import Settings
 
+# The logger every SQLAlchemy engine writes its statements and, at DEBUG, its result rows to.
+_ENGINE_LOGGER = "sqlalchemy.engine.Engine"
+
+
+class _NoResultRows(logging.Filter):
+    """Drops what SQLAlchemy logs at DEBUG: the columns and every row of each result.
+
+    Rows hold key hashes and titles, and no engine option hides them (`hide_parameters` covers
+    statement parameters only). A filter on the logger works whatever level an operator sets,
+    now or later. Statements, logged at INFO, pass.
+
+    It covers the logger `make_engine`'s engines write to. An engine created elsewhere with a
+    `logging_name` writes to a child logger, which a filter here does not reach: `make_engine`
+    sets no such name, and a test pins that.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return record.levelno > logging.DEBUG
+
+
+def _never_log_result_rows() -> None:
+    logger = logging.getLogger(_ENGINE_LOGGER)
+    if not any(isinstance(existing, _NoResultRows) for existing in logger.filters):
+        logger.addFilter(_NoResultRows())
+
 
 def make_engine(settings: Settings) -> AsyncEngine:
+    _never_log_result_rows()
     return create_async_engine(
         settings.database_url.get_secret_value(),
         connect_args={
@@ -33,8 +61,6 @@ def make_engine(settings: Settings) -> AsyncEngine:
         # Statement parameters will be document text, titles and key hashes; without this
         # SQLAlchemy quotes them in every error message, and from there in logs. It does not
         # cover PostgreSQL's own error text, which can quote a rejected value, and it does not
-        # cover result rows: the `sqlalchemy.engine` logger at DEBUG (or `echo="debug"`) prints
-        # every row a statement returns, and no engine option hides them. Nothing here switches
-        # that level on; it must stay off wherever logs are kept.
+        # cover result rows, which `_NoResultRows` above keeps out of the log instead.
         hide_parameters=True,
     )

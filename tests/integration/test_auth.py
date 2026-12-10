@@ -195,9 +195,12 @@ def test_a_key_never_appears_in_the_logs(
         assert (await client.get(WHOAMI, headers=bearer(unknown))).status_code == 401
         return [key, wrong, unknown]
 
-    with capturing_all_logs(caplog):
+    with capturing_all_logs(caplog) as rows:
         keys = run_api(db_settings_for(), scenario)
 
+    # SQLAlchemy did try to log the stored hash, in the row that looking up a key returns.
+    first_hash = hashlib.sha256(keys[0].split("_")[2].encode()).hexdigest()
+    assert any(first_hash in row for row in rows)
     logged = captured_log_text(caplog)
     # The statements and the access lines are in the captured text, so it could have held a key.
     assert "INSERT INTO api_keys" in logged
