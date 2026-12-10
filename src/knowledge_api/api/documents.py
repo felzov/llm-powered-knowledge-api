@@ -1,15 +1,22 @@
-"""`POST /documents`: upload one document as a raw body.
+"""Documents: upload one as a raw body, list, read and delete them.
 
-The title and the groups travel in headers, not in the query string: URLs end up in access logs
-and browser history, headers do not. The route reads the request itself instead of declaring
-parameters, so nothing here goes through the framework's validation, and every refusal is one of
-the fixed error codes. The body is read last and only up to the size cap.
+Reading returns what is known about a document, never its text. A document the caller may not
+read answers exactly like one that does not exist: 404 with the fixed body, for a read and for
+a delete. The id in the path is taken as text and checked here, so an id that is no id at all
+gets that same 404 and not a validation error.
+
+Upload: the title and the groups travel in headers, not in the query string: URLs end up in
+access logs and browser history, headers do not. The upload route reads the request itself
+instead of declaring parameters, so nothing of an upload goes through the framework's
+validation, and every refusal is one of the fixed error codes. The body is read last and only
+up to the size cap.
 
 201 means this upload stored the document. 200 means a document with the same bytes was
 already readable by every group the request names: that one is returned, and nothing was
 stored or changed.
 """
 
+from datetime import datetime
 from typing import Final
 from uuid import UUID
 
@@ -19,7 +26,15 @@ from pydantic import BaseModel
 from knowledge_api.api.body import read_capped
 from knowledge_api.api.dependencies import AppDocuments, CurrentPrincipal, MaxDocumentBytes
 from knowledge_api.api.errors import ERROR_RESPONSE
-from knowledge_api.domain.documents import new_document, parse_upload_headers
+from knowledge_api.domain.documents import (
+    LIST_LIMIT_DEFAULT,
+    LIST_LIMIT_MAX,
+    DocumentSummary,
+    new_document,
+    parse_document_id,
+    parse_list_limit,
+    parse_upload_headers,
+)
 from knowledge_api.domain.errors import DomainError, ErrorCode
 
 router = APIRouter()
@@ -67,6 +82,109 @@ class DocumentCreated(BaseModel):
     id: UUID
     checksum_sha256: str
     byte_size: int
+
+
+class DocumentOut(BaseModel):
+    """A document as its readers see it: no text, and only the reader's own groups."""
+
+    id: UUID
+    title: str
+    media_type: str
+    checksum_sha256: str
+    byte_size: int
+    version: int
+    groups: list[str]
+    created_at: datetime
+
+    @classmethod
+    def of(cls, document: DocumentSummary) -> "DocumentOut":
+        return cls(
+            id=document.id,
+            title=document.title,
+            media_type=document.media_type,
+            checksum_sha256=document.checksum_sha256,
+            byte_size=document.byte_size,
+            version=document.version,
+            groups=list(document.group_slugs),
+            created_at=document.created_at,
+        )
+
+
+class DocumentList(BaseModel):
+    documents: list[DocumentOut]
+
+
+def _document_id(value: str) -> UUID:
+    document_id = parse_document_id(value)
+    if document_id is None:
+        # Not an id, so no document has it: the answer a missing document gets.
+        raise DomainError(ErrorCode.NOT_FOUND)
+    return document_id
+
+
+_LIST_OPENAPI: Final[dict[str, object]] = {
+    "parameters": [
+        {
+            "name": "limit",
+            "in": "query",
+            "required": False,
+            "description": "How many documents to return, newest first. Plain digits.",
+            "schema": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": LIST_LIMIT_MAX,
+                "default": LIST_LIMIT_DEFAULT,
+            },
+        }
+    ]
+}
+_READ_ERRORS: Final[dict[int | str, dict[str, object]]] = {
+    status.HTTP_401_UNAUTHORIZED: ERROR_RESPONSE,
+    status.HTTP_404_NOT_FOUND: ERROR_RESPONSE,
+}
+
+
+@router.get(
+    "/documents",
+    summary="List the newest documents the caller may read",
+    responses={
+        status.HTTP_401_UNAUTHORIZED: ERROR_RESPONSE,
+        status.HTTP_422_UNPROCESSABLE_CONTENT: ERROR_RESPONSE,
+    },
+    openapi_extra=_LIST_OPENAPI,
+)
+async def list_documents(
+    request: Request, principal: CurrentPrincipal, documents: AppDocuments
+) -> DocumentList:
+    # Read here, not declared as a parameter: the framework would accept `5.0` and `+5`, and
+    # of a `limit` given twice silently use the last.
+    limit = parse_list_limit(request.query_params.getlist("limit"))
+    found = await documents.list_readable(principal, limit)
+    return DocumentList(documents=[DocumentOut.of(document) for document in found])
+
+
+@router.get(
+    "/documents/{document_id}",
+    summary="What is known about one document, without its text",
+    responses=_READ_ERRORS,
+)
+async def get_document(
+    document_id: str, principal: CurrentPrincipal, documents: AppDocuments
+) -> DocumentOut:
+    return DocumentOut.of(await documents.get(principal, _document_id(document_id)))
+
+
+@router.delete(
+    "/documents/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a document the caller may read",
+    responses=_READ_ERRORS,
+)
+async def delete_document(
+    document_id: str, principal: CurrentPrincipal, documents: AppDocuments
+) -> Response:
+    await documents.delete(principal, _document_id(document_id))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

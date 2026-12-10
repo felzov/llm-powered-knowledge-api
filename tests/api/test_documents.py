@@ -91,3 +91,51 @@ def test_the_upload_route_is_described_for_the_generated_documentation() -> None
         for code in ("200", "201")
     ]
     assert schemas[0] == schemas[1] == {"$ref": "#/components/schemas/DocumentCreated"}
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/documents"),
+        ("GET", "/documents?limit=abc"),
+        ("GET", f"/documents/{CANARY}"),
+        ("GET", "/documents/3f2b8c1e-5a4d-4e6f-9a7b-0c1d2e3f4a5b"),
+        ("DELETE", f"/documents/{CANARY}"),
+        ("DELETE", "/documents/3f2b8c1e-5a4d-4e6f-9a7b-0c1d2e3f4a5b"),
+    ],
+)
+def test_reading_and_deleting_need_a_key_before_anything_else_is_looked_at(
+    method: str, path: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    # No key: neither a bad limit nor a bad id is reported, and the database is not asked.
+    with caplog.at_level(logging.DEBUG):
+        response = send(make_app(), method, path)
+
+    assert response.status_code == 401
+    assert_is_envelope(response, ErrorCode.UNAUTHORIZED)
+    assert CANARY not in app_log_text(caplog)
+
+
+def test_the_read_and_delete_routes_are_described_for_the_generated_documentation() -> None:
+    paths = send(make_app(), "GET", "/openapi.json").json()["paths"]
+
+    listing = paths["/documents"]["get"]
+    assert {"200", "401", "422"} <= set(listing["responses"])
+    (limit,) = listing["parameters"]
+    assert (limit["name"], limit["in"], limit["required"]) == ("limit", "query", False)
+    assert limit["schema"] == {"type": "integer", "minimum": 1, "maximum": 100, "default": 50}
+    one = paths["/documents/{document_id}"]
+    assert {"200", "401", "404"} <= set(one["get"]["responses"])
+    assert {"204", "401", "404"} <= set(one["delete"]["responses"])
+    schemas = send(make_app(), "GET", "/openapi.json").json()["components"]["schemas"]
+    # Exactly this, so the text cannot be added under any name without this test changing.
+    assert set(schemas["DocumentOut"]["properties"]) == {
+        "id",
+        "title",
+        "media_type",
+        "checksum_sha256",
+        "byte_size",
+        "version",
+        "groups",
+        "created_at",
+    }

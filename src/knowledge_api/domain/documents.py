@@ -10,7 +10,10 @@ checksum and the size describe the bytes as they were sent.
 """
 
 import hashlib
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Final
 from uuid import UUID
 
@@ -23,6 +26,13 @@ _CHARSET: Final = "utf-8"
 # Printable ASCII: space to tilde.
 _FIRST_PRINTABLE: Final = " "
 _LAST_PRINTABLE: Final = "~"
+LIST_LIMIT_DEFAULT: Final = 50
+LIST_LIMIT_MAX: Final = 100
+# No sign, no leading zero, at most three digits: the maximum has three.
+_LIST_LIMIT: Final = re.compile(r"[1-9][0-9]{0,2}", re.ASCII)
+# The one spelling of a document id: 8-4-4-4-12 hexadecimal digits. `UUID()` alone would also
+# take braces, a `urn:uuid:` prefix and a missing hyphen, and so give one document many names.
+_DOCUMENT_ID: Final = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 @dataclass(frozen=True)
@@ -52,6 +62,48 @@ class StoredDocument:
 
     id: UUID
     created: bool
+
+
+@dataclass(frozen=True)
+class DocumentSummary:
+    """What a reader is told about a document. Never its text.
+
+    `group_slugs` holds only the groups the reader is in: a document's other groups are not
+    the reader's to learn.
+    """
+
+    id: UUID
+    title: str
+    media_type: str
+    checksum_sha256: str
+    byte_size: int
+    version: int
+    group_slugs: tuple[str, ...]
+    created_at: datetime
+
+
+def parse_document_id(value: str) -> UUID | None:
+    """The id `value` spells, or None if it is not a document id at all."""
+    if _DOCUMENT_ID.fullmatch(value.lower()) is None:
+        return None
+    return UUID(value)
+
+
+def parse_list_limit(values: Sequence[str]) -> int:
+    """How many documents a list may return, from the `limit` values of the query string.
+
+    Not given: the default. Given once as plain decimal digits from 1 to the maximum: that
+    number. Anything else is an invalid request, including a `limit` given twice (which one
+    counts?) and spellings a lenient parser would take, such as `05`, `+5` or `5.0`.
+    """
+    if not values:
+        return LIST_LIMIT_DEFAULT
+    if len(values) > 1 or _LIST_LIMIT.fullmatch(values[0]) is None:
+        raise DomainError(ErrorCode.INVALID_REQUEST)
+    limit = int(values[0])
+    if limit > LIST_LIMIT_MAX:
+        raise DomainError(ErrorCode.INVALID_REQUEST)
+    return limit
 
 
 def parse_upload_headers(

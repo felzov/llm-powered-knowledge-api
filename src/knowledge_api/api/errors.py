@@ -9,7 +9,7 @@ which also keeps its message out of the logs.
 """
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from types import MappingProxyType
 from typing import Final, cast
 
@@ -17,6 +17,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
+from starlette.routing import BaseRoute, Match, Mount
 
 from knowledge_api.domain.errors import DomainError, ErrorCode, ErrorEnvelope
 
@@ -87,15 +88,47 @@ async def _handle_http_exception(request: Request, exc: Exception) -> JSONRespon
         # The status changes on the way out, so the original is recorded here.
         level = logging.ERROR if error.status_code >= 500 else logging.WARNING
         logger.log(level, "HTTPException %d answered as %s", error.status_code, code.value)
-    return error_response(code, headers=_allow_header(error))
+    return error_response(code, headers=_allow_header(request, error))
 
 
-def _allow_header(error: HTTPException) -> dict[str, str]:
-    # A 405 keeps its `Allow` header, which the router wrote; no other header is passed on.
+def _allow_header(request: Request, error: HTTPException) -> dict[str, str]:
+    """`Allow` for a 405: every method some route accepts on this path. No other header.
+
+    The router's own header names the methods of the first route that matches the path only,
+    which is wrong as soon as two routes share a path (`GET` and `POST /documents`). If no
+    route can be found here, the router's header is kept: incomplete is better than absent.
+    """
+    if error.status_code != status.HTTP_405_METHOD_NOT_ALLOWED:
+        return {}
+    methods: set[str] = set()
+    for route in _leaf_routes(request.app.routes):
+        match, _ = route.matches(request.scope)
+        if match is Match.PARTIAL:
+            methods |= getattr(route, "methods", None) or set()
+    if methods:
+        return {"Allow": ", ".join(sorted(methods))}
     for name, value in (error.headers or {}).items():
         if name.lower() == "allow":
             return {"Allow": value}
     return {}
+
+
+def _leaf_routes(routes: Iterable[BaseRoute]) -> Iterator[BaseRoute]:
+    # An included router is one entry that holds its routes: under `routes` in Starlette,
+    # under `original_router` in FastAPI. The routers here are included without a prefix, so
+    # their routes match the request path as they are; a test pins the resulting header.
+    for route in routes:
+        if isinstance(route, Mount):
+            # Its routes live under the mount's path: matched against the whole request path
+            # they would name methods of another address. Left out; the router's own header
+            # then stands for such a path.
+            continue
+        holder = getattr(route, "original_router", route)
+        inner = getattr(holder, "routes", None)
+        if inner:
+            yield from _leaf_routes(inner)
+        else:
+            yield route
 
 
 def register_error_handlers(app: FastAPI) -> None:

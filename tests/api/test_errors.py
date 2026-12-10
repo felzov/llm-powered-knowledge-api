@@ -101,7 +101,7 @@ def test_input_the_route_ignores_is_not_returned() -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["/nothing-here", f"/documents/{SENTINEL}", f"/nothing-here?q={SENTINEL}"]
+    "path", ["/nothing-here", f"/documents/x/{SENTINEL}", f"/nothing-here?q={SENTINEL}"]
 )
 def test_an_unknown_route_gets_the_not_found_envelope(path: str) -> None:
     response = send(make_app(), "GET", path)
@@ -115,6 +115,45 @@ def test_a_wrong_method_gets_the_envelope_and_keeps_allow() -> None:
 
     assert response.status_code == 405
     assert_is_envelope(response, ErrorCode.METHOD_NOT_ALLOWED)
+    assert response.headers["allow"] == "GET"
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "allowed"),
+    [
+        ("DELETE", "/documents", "GET, POST"),
+        ("PUT", "/documents", "GET, POST"),
+        ("POST", "/documents/3f2b8c1e-5a4d-4e6f-9a7b-0c1d2e3f4a5b", "DELETE, GET"),
+        ("PUT", f"/documents/{SENTINEL}", "DELETE, GET"),
+        ("DELETE", "/ready", "GET"),
+    ],
+)
+def test_a_wrong_method_names_every_method_the_path_allows(
+    method: str, path: str, allowed: str
+) -> None:
+    # Two routes share each document path. The router would name the first one's method only.
+    response = send(make_app(), method, path)
+
+    assert response.status_code == 405
+    assert_is_envelope(response, ErrorCode.METHOD_NOT_ALLOWED)
+    assert response.headers["allow"] == allowed
+    assert SENTINEL not in str(response.headers)
+
+
+def test_allow_does_not_name_methods_of_a_mounted_application() -> None:
+    # `/health` answers GET. A sub-application mounted elsewhere also has a `/health`, with
+    # PUT: that is another address, and its method must not be offered here.
+    async def replaced() -> dict[str, bool]:
+        return {"replaced": True}
+
+    mounted = FastAPI()
+    mounted.add_api_route("/health", replaced, methods=["PUT"])
+    app = make_app()
+    app.mount("/sub", mounted)
+
+    response = send(app, "DELETE", "/health")
+
+    assert response.status_code == 405
     assert response.headers["allow"] == "GET"
 
 

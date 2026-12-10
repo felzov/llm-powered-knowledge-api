@@ -64,3 +64,23 @@ def test_no_groups_to_share_with_is_an_unknown_group_without_a_query(
         asyncio.run(create())
 
     assert caught.value.code is ErrorCode.UNKNOWN_GROUP
+
+
+def test_a_principal_in_no_group_reads_and_deletes_nothing_without_a_query() -> None:
+    # The database cannot be reached: answers, not connection errors, show none was attempted.
+    principal = Principal(id=uuid4(), tenant_id=uuid4(), group_ids=frozenset())
+
+    async def calls() -> tuple[object, ErrorCode, ErrorCode]:
+        engine = make_engine(Settings(_env_file=None, database_url=NO_DATABASE))
+        service = DocumentService(engine)
+        try:
+            listed = await service.list_readable(principal, 50)
+            with pytest.raises(DomainError) as read:
+                await service.get(principal, uuid4())
+            with pytest.raises(DomainError) as deleted:
+                await service.delete(principal, uuid4())
+            return listed, read.value.code, deleted.value.code
+        finally:
+            await engine.dispose()
+
+    assert asyncio.run(calls()) == ([], ErrorCode.NOT_FOUND, ErrorCode.NOT_FOUND)

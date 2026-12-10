@@ -1,14 +1,19 @@
 """Upload validation: which headers and bodies become a document, and how the rest is refused."""
 
 import hashlib
+from uuid import UUID
 
 import pytest
 
 from knowledge_api.domain.documents import (
+    LIST_LIMIT_DEFAULT,
+    LIST_LIMIT_MAX,
     TITLE_MAX_CHARS,
     NewDocument,
     UploadHeaders,
     new_document,
+    parse_document_id,
+    parse_list_limit,
     parse_upload_headers,
 )
 from knowledge_api.domain.errors import DomainError, ErrorCode
@@ -211,3 +216,79 @@ def test_a_body_that_is_not_utf8_text_is_refused(body: bytes) -> None:
 
 def test_the_content_does_not_show_in_repr() -> None:
     assert CANARY not in repr(new_document(HEADERS, CANARY.encode()))
+
+
+DOCUMENT_ID = "3f2b8c1e-5a4d-4e6f-9a7b-0c1d2e3f4a5b"
+
+
+@pytest.mark.parametrize("value", [DOCUMENT_ID, DOCUMENT_ID.upper()])
+def test_a_document_id_is_read_in_its_one_spelling(value: str) -> None:
+    assert parse_document_id(value) == UUID(DOCUMENT_ID)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "1",
+        "not-an-id",
+        DOCUMENT_ID.replace("-", ""),
+        "{" + DOCUMENT_ID + "}",
+        "urn:uuid:" + DOCUMENT_ID,
+        " " + DOCUMENT_ID,
+        DOCUMENT_ID + "\n",
+        DOCUMENT_ID + "0",
+        DOCUMENT_ID[:-1],
+        DOCUMENT_ID[:-1] + "g",
+        DOCUMENT_ID.replace("-", "_"),
+        DOCUMENT_ID[:-1] + "\u0661",
+        CANARY,
+    ],
+)
+def test_anything_else_is_not_a_document_id(value: str) -> None:
+    # Other spellings `UUID()` accepts would give one document several addresses.
+    assert parse_document_id(value) is None
+
+
+@pytest.mark.parametrize(
+    ("values", "limit"),
+    [([], LIST_LIMIT_DEFAULT), (["1"], 1), (["7"], 7), (["50"], 50), (["100"], LIST_LIMIT_MAX)],
+)
+def test_a_list_limit_is_plain_digits_from_one_to_the_maximum(
+    values: list[str], limit: int
+) -> None:
+    assert parse_list_limit(values) == limit
+    assert (LIST_LIMIT_DEFAULT, LIST_LIMIT_MAX) == (50, 100)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        ["0"],
+        ["101"],
+        ["1000"],
+        ["-1"],
+        ["+5"],
+        ["05"],
+        ["5.0"],
+        ["1_0"],
+        ["1e1"],
+        [" 5"],
+        ["5 "],
+        ["5\n"],
+        [""],
+        ["abc"],
+        ["\u0665"],
+        ["\uff15"],
+        ["9" * 5000],
+        ["5", "5"],
+        ["abc", "5"],
+        ["5", "200"],
+        [CANARY],
+    ],
+)
+def test_any_other_list_limit_is_an_invalid_request(values: list[str]) -> None:
+    with pytest.raises(DomainError) as caught:
+        parse_list_limit(values)
+
+    assert refusal(caught) is ErrorCode.INVALID_REQUEST

@@ -1,13 +1,18 @@
 """Document use cases. Each takes the caller, and opens and commits its own transaction."""
 
+from uuid import UUID
+
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from knowledge_api.data.documents import (
+    delete_readable_document,
     insert_document,
     select_own_group_ids,
+    select_readable_document,
+    select_readable_documents,
     select_shared_duplicate,
 )
-from knowledge_api.domain.documents import NewDocument, StoredDocument
+from knowledge_api.domain.documents import DocumentSummary, NewDocument, StoredDocument
 from knowledge_api.domain.errors import DomainError, ErrorCode
 from knowledge_api.domain.principal import Principal
 
@@ -47,3 +52,38 @@ class DocumentService:
                 return StoredDocument(id=existing, created=False)
             created = await insert_document(connection, principal, document, group_ids)
             return StoredDocument(id=created, created=True)
+
+    async def list_readable(self, principal: Principal, limit: int) -> list[DocumentSummary]:
+        """The newest `limit` documents the caller may read."""
+        if not principal.group_ids:
+            # In no group, so nothing is readable: answered without a query.
+            return []
+        async with self._engine.connect() as connection:
+            return await select_readable_documents(connection, principal, limit)
+
+    async def get(self, principal: Principal, document_id: UUID) -> DocumentSummary:
+        """The document, if the caller may read it; otherwise `not_found`.
+
+        A document of another tenant, one in groups the caller is not in, and an id nothing
+        has are the same answer by construction: the query returns no row in each case.
+        """
+        if not principal.group_ids:
+            raise DomainError(ErrorCode.NOT_FOUND)
+        async with self._engine.connect() as connection:
+            document = await select_readable_document(connection, principal, document_id)
+        if document is None:
+            raise DomainError(ErrorCode.NOT_FOUND)
+        return document
+
+    async def delete(self, principal: Principal, document_id: UUID) -> None:
+        """Delete the document, if the caller may read it; otherwise `not_found`.
+
+        Whoever may read a document may delete it: there are no roles. The document and its
+        group links go in one transaction, so from the commit on no read finds it.
+        """
+        if not principal.group_ids:
+            raise DomainError(ErrorCode.NOT_FOUND)
+        async with self._engine.begin() as connection:
+            deleted = await delete_readable_document(connection, principal, document_id)
+        if not deleted:
+            raise DomainError(ErrorCode.NOT_FOUND)
