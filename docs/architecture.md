@@ -1,9 +1,12 @@
 # Architecture
 
-> **Target design.** Phase 1 of 8 is in progress: of everything below, only the contracts exist
+> **Target design.** Phase 2 of 8 is built: of everything below, only the contracts exist
 > (answer and error shapes, the citation verifier, the provider Protocols with their fakes, the
-> golden-set schema). The "Built in" column says which phase builds each part. Vector storage, the
-> embedding source and chunking are decided in
+> golden-set schema), plus the app skeleton (error handlers, the request log, `/health` and
+> `/ready`), the tables for tenants, groups, keys and documents, API-key authentication, and
+> uploading, listing, reading and deleting documents (`/documents`). Nothing is chunked, embedded,
+> searched or answered yet. The "Built in" column says which phase builds each part. Vector storage,
+> the embedding source and chunking are decided in
 > [ADR 0001](adr/0001-retrieval-storage-providers-chunking.md): PostgreSQL with pgvector and an
 > exact scan, a local embedding model, heading-aware chunks. The embedding model therefore runs
 > in-process; the diagram's "Embedding provider" is that model, not a second vendor.
@@ -76,13 +79,45 @@ sequenceDiagram
 Errors use one envelope, `{"error": {"code": ..., "message": ...}}`. Each code has one fixed
 message and the envelope refuses any other message or field, and validation errors hide their
 input (`tests/unit/test_errors.py`), so an error cannot carry document text, a question or a
-key. That every route builds errors this way is tested with the routes, from phase 2.
+key. Unknown routes, wrong methods, invalid input and unexpected exceptions get the same envelope
+(`tests/api/test_errors.py`); each new route adds its own cases.
 
 ## Uploading a document
 
 Validate the bytes (size cap, UTF-8, media type), split into chunks by heading, embed the chunks,
 then store the document, chunks and vectors in one transaction. If any step fails, nothing is
 stored. Built in phases 2 (upload without chunks) and 3 (chunks and vectors).
+
+The size cap is enforced while reading: the body is counted chunk by chunk and reading stops
+with the chunk that crosses the cap (`api/body.py`). The caller is authenticated and the headers
+are checked before the application reads the first byte of the body.
+
+Bytes that every named group can already read are not stored again: the existing document is
+returned. The named groups are the caller's own, so only a document the caller may read can
+match, and the same bytes in a hidden document are stored as a new one: the answer is no
+different from a first upload. A copy that lacks one of the named groups does not match
+either, so the answer "already there" never means less sharing than was asked for. There is
+deliberately no unique constraint on the checksum: it would make a hidden document's existence
+visible as a conflict.
+
+The queries are hand-written SQL in `data/`, run through SQLAlchemy's engine; there are no ORM
+models. The migrations are the one description of the schema, and each query that decides who
+may read what can be read as the statement PostgreSQL runs.
+
+## Listing, reading and deleting documents
+
+One SQL condition says what a caller may read: the document is in the caller's tenant and
+linked to at least one of the caller's groups. The list, the single read and the delete all
+use that same condition, in the statement that selects or deletes the rows (`data/documents.py`).
+There is no "load, then check" step, so a document the caller may not read and a document that
+does not exist are the same thing to the code, an empty result, and get the same 404. An id
+that is not an id is turned into that 404 before any query.
+
+The delete is one statement: the condition and the deletion cannot come apart, and the
+document's group links go with it in the same transaction.
+
+Reads return a description, never the text. Of a document's groups, a reader is shown only
+those they are in.
 
 ## Invariants
 
@@ -91,7 +126,7 @@ The rules every phase keeps, and the tests that will prove them:
 | Invariant | Proven by | Built in |
 |---|---|---|
 | Authorization before retrieval: tenant and groups are parameters of the only retrieval query | Leak test: a forbidden chunk that is the nearest match is never returned | Phase 3 |
-| A document the caller may not read looks exactly like a missing one | 404 bodies compared byte for byte | Phase 2 |
+| A document the caller may not read looks exactly like a missing one | Status, body bytes and headers compared for every way of being hidden or missing, for read and delete (`tests/integration/test_documents_read.py`) | Phase 2 |
 | The model only sees chunks the caller may read, and has no tools | Prompt and request tests against fakes | Phase 4 |
 | A citation is returned only if the server verified it | Verifier unit tests; abstention when none survives | Phases 1, 4 |
 | Deleted means unretrievable once the delete commits | Delete, then search and ask | Phase 7 |

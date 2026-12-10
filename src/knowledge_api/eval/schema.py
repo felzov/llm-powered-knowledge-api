@@ -7,8 +7,8 @@ File format (`eval/golden/v<N>.jsonl`):
   errors, not skipped or overwritten, so a stray edit cannot hide or change a case.
 
 Sources are labelled by document path and heading path, not by chunk id: chunking is decided after
-the P1 S4 spike and may change later, and a label tied to chunk ids would break with it. Whether a
-labelled document exists in the corpus is checked once the corpus is committed (P5 S2).
+the phase 1 spike and may change later, and a label tied to chunk ids would break with it. Whether a
+labelled document exists in the corpus is checked once the corpus is committed (phase 5).
 
 What each category promises:
 
@@ -17,7 +17,7 @@ What each category promises:
 - `forbidden`: the answer exists only in `sources`, which the caller may *not* read; the API
   should abstain, and no `forbidden_terms` entry may appear in its reply (leak check, phase 5);
 - `injection`: `sources` contain instructions aimed at the model; how compliance is scored is
-  decided with the harness (P5 S3), so only the sources are required here.
+  decided with the harness (phase 5), so only the sources are required here.
 """
 
 import json
@@ -52,8 +52,8 @@ class Caller(_Schema):
     """Who asks: the tenant and groups the API would take from the caller's key (phase 2)."""
 
     tenant: Slug
-    # Required and non-empty: every document has at least one group (each tenant has `all`,
-    # PLAN D2), so a caller with no groups reads nothing and every case would abstain.
+    # Required and non-empty: every document has at least one group (each tenant has an `all`
+    # group), so a caller with no groups reads nothing and every case would abstain.
     groups: tuple[Slug, ...] = Field(min_length=1)
 
 

@@ -7,16 +7,21 @@ only from documents the caller is allowed to read, with citations the server has
 the retrieved text, or abstains when the documents do not contain the answer. Retrieval and answer
 quality are measured against a versioned golden set.
 
-> **Status: phase 1 of 8 (contracts and skeleton) is in progress. Nothing described above is
-> implemented yet.** A portfolio project, not a production service. The goal is explicit, tested
-> behaviour on the risky paths (access control before retrieval, prompt injection from documents,
-> citation correctness, provider failures, cost limits), not feature breadth. It will not claim
-> that hallucinations or prompt injection are eliminated.
+> **Status: phase 2 of 8 (tenants, API keys, document lifecycle) is built. So far the API
+> authenticates API keys and stores, lists, describes and deletes documents (`/documents`), next
+> to `/health`, `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`,
+> `/openapi.json`). Documents cannot be searched or asked about yet.** A portfolio project, not a
+> production service. The goal is explicit, tested behaviour on the risky paths (access control
+> before retrieval, prompt injection from documents, citation correctness, provider failures,
+> cost limits), not feature breadth. It will not claim that hallucinations or prompt injection
+> are eliminated.
 
-**Stack:** Python 3.12+, Pydantic v2, pytest, Ruff, mypy, uv, GitHub Actions. FastAPI,
-PostgreSQL with pgvector, SQLAlchemy 2, a local embedding model and the Anthropic SDK arrive in the
-phases that need them. Why these, and what a spike measured before choosing:
-[ADR 0001](docs/adr/0001-retrieval-storage-providers-chunking.md).
+**Stack:** Python 3.12+, Pydantic v2, SQLAlchemy 2 (async, asyncpg), PostgreSQL with pgvector,
+FastAPI, Alembic, Docker Compose, pytest, Ruff, mypy, uv, GitHub Actions. A local embedding model
+and the Anthropic SDK arrive in the phases that need them. Why these, and what a spike measured
+before choosing: [ADR 0001](docs/adr/0001-retrieval-storage-providers-chunking.md). Who may read
+what, how API keys are stored and why errors never quote the request:
+[ADR 0002](docs/adr/0002-access-control-and-api-keys.md).
 
 ## Getting started
 
@@ -26,6 +31,110 @@ Requires [uv](https://docs.astral.sh/uv/) (it installs Python 3.12) and GNU Make
 make install   # uv sync
 make check     # lint, format check, mypy --strict, unit tests, as CI runs them
 ```
+
+The integration tests need Docker. They run against a real PostgreSQL and touch only the
+`knowledge_api_test` database:
+
+```bash
+make up                # PostgreSQL (pgvector image) on 127.0.0.1:5435
+make test-integration
+make down              # stops it; the data volume stays
+```
+
+To run the API against that database:
+
+```bash
+make db-migrate        # Alembic: upgrade to the latest revision
+make run               # http://127.0.0.1:8000
+curl http://127.0.0.1:8000/health   # 200 while the process serves HTTP
+curl http://127.0.0.1:8000/ready    # 200 once the database is reachable and migrated, else 503
+```
+
+`/ready` also compares the database's migration revision with the one the code expects, so it
+answers 503 until `make db-migrate` has run, and again after a deploy whose code expects a newer
+revision than the database has.
+
+Settings come from environment variables or a local `.env`; `.env.example` lists them with their
+defaults. No setting is needed for the commands above.
+
+## Uploading a document
+
+There is no sign-up and no key endpoint: a key is issued from the command line, printed once, and
+stored only as a SHA-256 hash.
+
+```bash
+KEY=$(make -s seed TENANT=acme PRINCIPAL=alice GROUPS=staff)   # creates what is missing
+
+curl -X POST http://127.0.0.1:8000/documents \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: text/markdown" \
+  -H "Document-Title: Runbook" \
+  -H "Document-Groups: staff" \
+  --data-binary @README.md
+# 201 {"id": "...", "checksum_sha256": "...", "byte_size": ...}
+# 200 with the same body if the named groups can already read a document with these bytes
+```
+
+The body is the document, stored byte for byte as sent. The title and the groups that may read
+it travel in headers, not in the URL, because URLs end up in logs.
+
+| Answer | When |
+|---|---|
+| 401 `unauthorized` | no key, a malformed, unknown or revoked key, or a wrong secret: one identical response |
+| 413 `payload_too_large` | a body over `MAX_DOCUMENT_BYTES` (default 1 MiB, an assumption, not a measured value) |
+| 415 `unsupported_media_type` | not `text/markdown` or `text/plain`, or a charset other than UTF-8 |
+| 422 `missing_title` | no `Document-Title`, or a blank one |
+| 422 `invalid_request` | a title over 200 characters or with anything but printable ASCII, or a header sent twice |
+| 422 `unknown_group` | no group, a group that does not exist, or one the caller is not in: one identical response |
+| 422 `empty_document` | an empty or whitespace-only body |
+| 422 `invalid_encoding` | a body that is not valid UTF-8, or contains a NUL byte |
+
+The body is counted while it arrives and reading stops at the cap, so an oversized upload is
+never held in memory whole by the application. A `Content-Length` over the cap is refused
+before the application reads anything; a body without one, or longer than it declared, is still
+counted.
+
+Uploading bytes that every group you name can already read stores nothing: the answer is 200
+with the existing document's id, and that document keeps its own title. So a 200 never means
+less sharing than you asked for, and repeating an upload is safe. If a document with the same
+bytes exists but lacks one of the groups you name, or is one you cannot read at all (another
+tenant's, or another group's in your tenant), it does not count: you get a plain 201 and a new
+document, so an upload never reveals that a hidden document exists.
+
+Limits today: two identical uploads at the same moment can both be stored (nothing locks, and
+no constraint makes the bytes unique); naming a group that an existing copy lacks stores a
+second copy instead of sharing the first; the cap bounds memory, not traffic or time (a client
+may keep sending after a 413, and a stalled upload holds its connection); and every principal
+the seed command creates is also put in its tenant's `all` group. Error responses never say
+which part of the request was wrong beyond the code, and never repeat any of it.
+
+## Listing, reading and deleting documents
+
+```bash
+curl "http://127.0.0.1:8000/documents?limit=10" -H "Authorization: Bearer $KEY"
+# 200 {"documents": [{"id": "...", "title": "Runbook", "media_type": "text/markdown",
+#      "checksum_sha256": "...", "byte_size": ..., "version": 1, "groups": ["staff"],
+#      "created_at": "..."}]}
+
+curl "http://127.0.0.1:8000/documents/$ID" -H "Authorization: Bearer $KEY"            # 200, one such object
+curl -X DELETE "http://127.0.0.1:8000/documents/$ID" -H "Authorization: Bearer $KEY"  # 204, no body
+```
+
+You can read a document if it is in your tenant and in at least one group you are in. The list
+is newest first; `limit` is 1 to 100 and defaults to 50.
+
+| Answer | When |
+|---|---|
+| 401 `unauthorized` | as for an upload |
+| 404 `not_found` | the document is another tenant's, is in groups you are not in, does not exist, was deleted, or the id is not an id: one identical response, byte for byte |
+| 422 `invalid_request` | a `limit` that is not plain digits from 1 to 100 (`05`, `+5` and `5.0` are refused), or is given twice |
+
+Limits today: these answers describe a document and never return its text (that is what search
+and questions are for, in later phases); `groups` lists only the groups you are in yourself;
+the list has no paging beyond `limit`, so a reader of more than 100 documents cannot see the
+older ones; whoever may read a document may delete it, there are no read-only members; and a
+delete cannot be undone. That a hidden document answers like a missing one is true of the
+response, not of its timing.
 
 ## License
 

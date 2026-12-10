@@ -91,7 +91,7 @@ def test_unknown_reason_code_is_rejected() -> None:
 
 @pytest.mark.parametrize("reason", ["provider_unavailable", "budget_exceeded"])
 def test_failures_are_errors_not_abstention_reasons(reason: str) -> None:
-    # Q13: an outage or an exhausted budget is an error response, never a 200 abstention.
+    # An outage or an exhausted budget is an error response, never a 200 abstention.
     with pytest.raises(ValidationError):
         parse({"status": "abstained", "reason": reason})
 

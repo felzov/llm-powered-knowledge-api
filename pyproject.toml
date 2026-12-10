@@ -5,7 +5,13 @@ description = "Document-grounded answers with access control before retrieval, v
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "fastapi>=0.165.2",
     "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "uvicorn>=0.56.0",
 ]
 
 [build-system]
@@ -17,12 +23,22 @@ packages = ["src/knowledge_api"]
 
 # Allowlist: hatchling ignores .git/info/exclude, so anything not listed here stays out of the sdist.
 [tool.hatch.build.targets.sdist]
-only-include = ["src", "tests", "eval", "README.md", "pyproject.toml"]
+only-include = [
+    "src",
+    "migrations",
+    "scripts",
+    "tests",
+    "eval",
+    "alembic.ini",
+    "README.md",
+    "pyproject.toml",
+]
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["src", "tests"]
+# The repository root is listed so that `scripts` sorts with the project's own imports.
+src = ["src", "tests", "."]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "N", "RUF"]
@@ -30,7 +46,7 @@ select = ["E", "F", "I", "UP", "B", "SIM", "N", "RUF"]
 [tool.mypy]
 strict = true
 python_version = "3.12"
-files = ["src", "tests"]
+files = ["src", "tests", "migrations", "scripts"]
 # Checks model constructors against field types and makes frozen models read-only for mypy.
 plugins = ["pydantic.mypy"]
 
@@ -56,6 +72,7 @@ filterwarnings = [
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",

@@ -67,10 +67,17 @@ def test_error_code_values_are_stable() -> None:
         "invalid_request",
         "unauthorized",
         "not_found",
+        "method_not_allowed",
         "payload_too_large",
+        "unsupported_media_type",
+        "invalid_encoding",
+        "empty_document",
+        "missing_title",
+        "unknown_group",
         "budget_exceeded",
         "provider_unavailable",
         "provider_timeout",
+        "not_ready",
         "internal_error",
     }
 

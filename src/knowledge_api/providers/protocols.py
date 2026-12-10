@@ -1,8 +1,8 @@
 """What the services need from a provider, and nothing more (ADR 0001 C1).
 
 Two Protocols: `Embedder` (vectors for chunks and questions) and `AnswerModel` (one grounded
-answer). Each has a real adapter (P3, P4) and a deterministic fake (`fakes.py`). Methods are async
-because the real calls are network I/O inside an async request handler.
+answer). Each has a real adapter (phases 3 and 4) and a deterministic fake (`fakes.py`). Methods
+are async because the real calls are network I/O inside an async request handler.
 
 Failures are raised as `ProviderError` subclasses (`errors.py`), never as SDK exceptions. A reply
 that arrived but carries no usable answer (refusal, cut off at the token cap) is *not* an error:
@@ -38,7 +38,7 @@ class Embedder(Protocol):
 @dataclass(frozen=True, slots=True)
 class SourceChunk:
     """A chunk as the model sees it: an id to cite and the text. Only chunks the caller may read
-    are ever put into a request (CLAUDE.md §8)."""
+    are ever put into a request: the model must never see text the caller may not read."""
 
     id: str
     text: str
@@ -66,7 +66,7 @@ class Usage:
     output_tokens: int
 
     def __post_init__(self) -> None:
-        # Budget accounting (P6) adds these up; a negative count would refund spend.
+        # Budget accounting (phase 6) adds these up; a negative count would refund spend.
         if self.input_tokens < 0 or self.output_tokens < 0:
             raise ValueError("token counts cannot be negative")
 
