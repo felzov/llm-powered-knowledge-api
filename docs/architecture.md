@@ -1,11 +1,12 @@
 # Architecture
 
-> **Target design.** Phase 2 of 8 is in progress: of everything below, only the contracts exist
+> **Target design.** Phase 2 of 8 is built: of everything below, only the contracts exist
 > (answer and error shapes, the citation verifier, the provider Protocols with their fakes, the
 > golden-set schema), plus the app skeleton (error handlers, the request log, `/health` and
-> `/ready`), the tables for tenants, groups, keys and documents, API-key authentication and
-> `POST /documents`. The "Built in" column says which phase builds each part. Vector storage, the
-> embedding source and chunking are decided in
+> `/ready`), the tables for tenants, groups, keys and documents, API-key authentication, and
+> uploading, listing, reading and deleting documents (`/documents`). Nothing is chunked, embedded,
+> searched or answered yet. The "Built in" column says which phase builds each part. Vector storage,
+> the embedding source and chunking are decided in
 > [ADR 0001](adr/0001-retrieval-storage-providers-chunking.md): PostgreSQL with pgvector and an
 > exact scan, a local embedding model, heading-aware chunks. The embedding model therefore runs
 > in-process; the diagram's "Embedding provider" is that model, not a second vendor.
@@ -103,6 +104,21 @@ The queries are hand-written SQL in `data/`, run through SQLAlchemy's engine; th
 models. The migrations are the one description of the schema, and each query that decides who
 may read what can be read as the statement PostgreSQL runs.
 
+## Listing, reading and deleting documents
+
+One SQL condition says what a caller may read: the document is in the caller's tenant and
+linked to at least one of the caller's groups. The list, the single read and the delete all
+use that same condition, in the statement that selects or deletes the rows (`data/documents.py`).
+There is no "load, then check" step, so a document the caller may not read and a document that
+does not exist are the same thing to the code, an empty result, and get the same 404. An id
+that is not an id is turned into that 404 before any query.
+
+The delete is one statement: the condition and the deletion cannot come apart, and the
+document's group links go with it in the same transaction.
+
+Reads return a description, never the text. Of a document's groups, a reader is shown only
+those they are in.
+
 ## Invariants
 
 The rules every phase keeps, and the tests that will prove them:
@@ -110,7 +126,7 @@ The rules every phase keeps, and the tests that will prove them:
 | Invariant | Proven by | Built in |
 |---|---|---|
 | Authorization before retrieval: tenant and groups are parameters of the only retrieval query | Leak test: a forbidden chunk that is the nearest match is never returned | Phase 3 |
-| A document the caller may not read looks exactly like a missing one | 404 bodies compared byte for byte | Phase 2 |
+| A document the caller may not read looks exactly like a missing one | Status, body bytes and headers compared for every way of being hidden or missing, for read and delete (`tests/integration/test_documents_read.py`) | Phase 2 |
 | The model only sees chunks the caller may read, and has no tools | Prompt and request tests against fakes | Phase 4 |
 | A citation is returned only if the server verified it | Verifier unit tests; abstention when none survives | Phases 1, 4 |
 | Deleted means unretrievable once the delete commits | Delete, then search and ask | Phase 7 |

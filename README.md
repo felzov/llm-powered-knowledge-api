@@ -7,10 +7,10 @@ only from documents the caller is allowed to read, with citations the server has
 the retrieved text, or abstains when the documents do not contain the answer. Retrieval and answer
 quality are measured against a versioned golden set.
 
-> **Status: phase 2 of 8 (tenants, API keys, document upload) is in progress. So far the API
-> authenticates API keys and stores uploaded documents (`POST /documents`), next to `/health`,
-> `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`, `/openapi.json`). Documents
-> cannot be listed, read, deleted, searched or asked about yet.** A portfolio project, not a
+> **Status: phase 2 of 8 (tenants, API keys, document lifecycle) is built. So far the API
+> authenticates API keys and stores, lists, describes and deletes documents (`/documents`), next
+> to `/health`, `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`,
+> `/openapi.json`). Documents cannot be searched or asked about yet.** A portfolio project, not a
 > production service. The goal is explicit, tested behaviour on the risky paths (access control
 > before retrieval, prompt injection from documents, citation correctness, provider failures,
 > cost limits), not feature breadth. It will not claim that hallucinations or prompt injection
@@ -107,6 +107,34 @@ second copy instead of sharing the first; the cap bounds memory, not traffic or 
 may keep sending after a 413, and a stalled upload holds its connection); and every principal
 the seed command creates is also put in its tenant's `all` group. Error responses never say
 which part of the request was wrong beyond the code, and never repeat any of it.
+
+## Listing, reading and deleting documents
+
+```bash
+curl "http://127.0.0.1:8000/documents?limit=10" -H "Authorization: Bearer $KEY"
+# 200 {"documents": [{"id": "...", "title": "Runbook", "media_type": "text/markdown",
+#      "checksum_sha256": "...", "byte_size": ..., "version": 1, "groups": ["staff"],
+#      "created_at": "..."}]}
+
+curl "http://127.0.0.1:8000/documents/$ID" -H "Authorization: Bearer $KEY"            # 200, one such object
+curl -X DELETE "http://127.0.0.1:8000/documents/$ID" -H "Authorization: Bearer $KEY"  # 204, no body
+```
+
+You can read a document if it is in your tenant and in at least one group you are in. The list
+is newest first; `limit` is 1 to 100 and defaults to 50.
+
+| Answer | When |
+|---|---|
+| 401 `unauthorized` | as for an upload |
+| 404 `not_found` | the document is another tenant's, is in groups you are not in, does not exist, was deleted, or the id is not an id: one identical response, byte for byte |
+| 422 `invalid_request` | a `limit` that is not plain digits from 1 to 100 (`05`, `+5` and `5.0` are refused), or is given twice |
+
+Limits today: these answers describe a document and never return its text (that is what search
+and questions are for, in later phases); `groups` lists only the groups you are in yourself;
+the list has no paging beyond `limit`, so a reader of more than 100 documents cannot see the
+older ones; whoever may read a document may delete it, there are no read-only members; and a
+delete cannot be undone. That a hidden document answers like a missing one is true of the
+response, not of its timing.
 
 ## License
 
