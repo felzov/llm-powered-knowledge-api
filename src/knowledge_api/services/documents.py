@@ -135,7 +135,8 @@ class DocumentService:
         except (TypeError, ValueError):
             logger.error("the embedder returned a vector that cannot be stored")
             raise DomainError(ErrorCode.PROVIDER_UNAVAILABLE) from None
-        # Stored anyway, a wrong size would make every search of the tenant fail later.
+        # Stored anyway, a chunk with a vector of the wrong size could never be found by search,
+        # and nothing would report it.
         logger.error("the embedder returned vectors of the wrong number or size")
         raise DomainError(ErrorCode.PROVIDER_UNAVAILABLE)
 

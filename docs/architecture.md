@@ -95,8 +95,8 @@ transaction, so no connection is held while the embedder works; then one transac
 both checks, because either can change while the embedder runs, and writes the document, its
 group links, its chunks and one vector per chunk. A vector of the wrong number or size, or one
 that cannot be stored, is refused before that transaction: the column has no fixed size, so a
-wrong one would be stored and break every later search of the tenant. Until a real embedder is
-configured the app embeds with the deterministic fake, whose vectors carry no meaning.
+wrong one would be stored and its chunk never found. Until a real embedder is configured the app
+embeds with the deterministic fake, whose vectors carry no meaning.
 
 The size cap is enforced while reading: the body is counted chunk by chunk and reading stops
 with the chunk that crosses the cap (`api/body.py`). The caller is authenticated and the headers
@@ -129,13 +129,28 @@ document's group links go with it in the same transaction.
 Reads return a description, never the text. Of a document's groups, a reader is shown only
 those they are in.
 
+## Retrieving chunks
+
+One function searches chunks and reads vectors, `retrieve_visible_chunks` (`data/retrieval.py`),
+and it cannot be called without the caller. Its query applies the same condition as the document
+reads (`data/visibility.py`) before it orders by cosine distance and takes the first `k`. A chunk
+the caller may not read is therefore neither returned nor takes the place of one they may read,
+however well it matches. A unit test reads the source and fails if another module starts to query
+chunks or vectors.
+
+Only vectors of the named embedding model, with as many dimensions as the query, are compared.
+PostgreSQL refuses to compare vectors of different sizes, so without that condition one wrong row
+would fail every search that reaches it. The cost is that such a chunk is never found and nothing
+reports it: the check at upload is what keeps wrong vectors out of the table. Nothing calls this
+function yet: `/search` is next.
+
 ## Invariants
 
 The rules every phase keeps, and the tests that will prove them:
 
 | Invariant | Proven by | Built in |
 |---|---|---|
-| Authorization before retrieval: tenant and groups are parameters of the only retrieval query | Leak test: a forbidden chunk that is the nearest match is never returned | Phase 3 |
+| Authorization before retrieval: tenant and groups are parameters of the only retrieval query | Leak test: a forbidden chunk that is the nearest match is never returned (`tests/integration/test_retrieval.py`) | Phase 3 |
 | A document the caller may not read looks exactly like a missing one | Status, body bytes and headers compared for every way of being hidden or missing, for read and delete (`tests/integration/test_documents_read.py`) | Phase 2 |
 | The model only sees chunks the caller may read, and has no tools | Prompt and request tests against fakes | Phase 4 |
 | A citation is returned only if the server verified it | Verifier unit tests; abstention when none survives | Phases 1, 4 |
