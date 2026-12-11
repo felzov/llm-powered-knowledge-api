@@ -88,6 +88,16 @@ Validate the bytes (size cap, UTF-8, media type), split into chunks by heading, 
 then store the document, chunks and vectors in one transaction. If any step fails, nothing is
 stored. Built in phases 2 (upload without chunks) and 3 (chunks and vectors).
 
+The order inside the service (`services/documents.py`): a read-only check of the named groups
+and of an existing copy, so a request that cannot store anything costs no embedding; then the
+chunks (`domain/chunking.py`, at most `MAX_CHUNKS_PER_DOCUMENT`) are embedded outside any
+transaction, so no connection is held while the embedder works; then one transaction repeats
+both checks, because either can change while the embedder runs, and writes the document, its
+group links, its chunks and one vector per chunk. A vector of the wrong number or size, or one
+that cannot be stored, is refused before that transaction: the column has no fixed size, so a
+wrong one would be stored and break every later search of the tenant. Until a real embedder is
+configured the app embeds with the deterministic fake, whose vectors carry no meaning.
+
 The size cap is enforced while reading: the body is counted chunk by chunk and reading stops
 with the chunk that crosses the cap (`api/body.py`). The caller is authenticated and the headers
 are checked before the application reads the first byte of the body.

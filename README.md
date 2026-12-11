@@ -82,12 +82,15 @@ it travel in headers, not in the URL, because URLs end up in logs.
 |---|---|
 | 401 `unauthorized` | no key, a malformed, unknown or revoked key, or a wrong secret: one identical response |
 | 413 `payload_too_large` | a body over `MAX_DOCUMENT_BYTES` (default 1 MiB, an assumption, not a measured value) |
+| 413 `too_many_chunks` | a document that splits into more than `MAX_CHUNKS_PER_DOCUMENT` chunks (default 200) |
 | 415 `unsupported_media_type` | not `text/markdown` or `text/plain`, or a charset other than UTF-8 |
 | 422 `missing_title` | no `Document-Title`, or a blank one |
 | 422 `invalid_request` | a title over 200 characters or with anything but printable ASCII, or a header sent twice |
 | 422 `unknown_group` | no group, a group that does not exist, or one the caller is not in: one identical response |
 | 422 `empty_document` | an empty or whitespace-only body |
 | 422 `invalid_encoding` | a body that is not valid UTF-8, or contains a NUL byte |
+| 503 `provider_unavailable` | the embedder failed or returned vectors that cannot be stored; nothing was stored |
+| 504 `provider_timeout` | the embedder did not answer in time; nothing was stored |
 
 The body is counted while it arrives and reading stops at the cap, so an oversized upload is
 never held in memory whole by the application. A `Content-Length` over the cap is refused
