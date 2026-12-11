@@ -68,7 +68,7 @@ _INSERT_DOCUMENT: Final = text(
     "INSERT INTO documents "
     "(tenant_id, title, media_type, content, checksum_sha256, byte_size, created_by) "
     "VALUES (:tenant_id, :title, :media_type, :content, :checksum_sha256, :byte_size, "
-    ":created_by) RETURNING id"
+    ":created_by) RETURNING id, version"
 )
 _INSERT_DOCUMENT_GROUP: Final = text(
     "INSERT INTO document_groups (tenant_id, document_id, group_id) "
@@ -164,8 +164,9 @@ async def insert_document(
     principal: Principal,
     document: NewDocument,
     group_ids: Collection[UUID],
-) -> UUID:
-    """Store the document and its group links. The caller's transaction makes it one step."""
+) -> tuple[UUID, int]:
+    """Store the document and its group links; its id and version. One step in the caller's
+    transaction."""
     result = await connection.execute(
         _INSERT_DOCUMENT,
         {
@@ -178,7 +179,8 @@ async def insert_document(
             "created_by": principal.id,
         },
     )
-    document_id = UUID(str(result.scalar_one()))
+    row = result.one()
+    document_id, version = UUID(str(row.id)), int(row.version)
     await connection.execute(
         _INSERT_DOCUMENT_GROUP,
         [
@@ -186,4 +188,4 @@ async def insert_document(
             for group_id in group_ids
         ],
     )
-    return document_id
+    return document_id, version

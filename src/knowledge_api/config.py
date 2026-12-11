@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     # The largest document an upload may carry, in bytes of the request body: 1 MiB. An
     # assumption until a real corpus has been loaded, not a measured value.
     max_document_bytes: int = Field(default=1_048_576, gt=0)
+    # A chunk's longest text, in characters: kept below the embedding model's 512-token input
+    # limit (an assumption for English text until the model's tokenizer has measured it).
+    chunk_max_chars: int = Field(default=1500, gt=0)
+    # The most chunks one document may have. Every chunk is embedded during the upload, so
+    # this bounds the work one request can cause; over it the upload gets 413.
+    max_chunks_per_document: int = Field(default=200, gt=0)
 
     # For this application's own loggers (`knowledge_api.*`).
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
