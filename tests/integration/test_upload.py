@@ -14,6 +14,7 @@ from knowledge_api.config import Settings
 from knowledge_api.domain.documents import new_document, parse_upload_headers
 from knowledge_api.domain.errors import MESSAGES, DomainError, ErrorCode
 from knowledge_api.domain.principal import Principal
+from knowledge_api.providers.fakes import FakeEmbedder
 from knowledge_api.services.documents import DocumentService
 from knowledge_api.services.provisioning import issue_key
 from tests.integration.api_helpers import bearer, captured_log_text, capturing_all_logs, run_api
@@ -289,7 +290,9 @@ def test_a_group_id_of_another_tenant_is_not_usable_even_if_a_principal_holds_it
             BODY,
         )
         with pytest.raises(DomainError) as caught:
-            await DocumentService(engine).create(principal, document)
+            await DocumentService(
+                engine, FakeEmbedder(), chunk_max_chars=1500, max_chunks_per_document=200
+            ).create(principal, document)
         return caught.value.code, await count(engine, "documents")
 
     assert run_api(db_settings_for(), scenario) == (ErrorCode.UNKNOWN_GROUP, 0)

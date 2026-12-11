@@ -175,7 +175,9 @@ def test_the_content_is_kept_exactly_and_described_by_its_bytes(text: str) -> No
     assert document.content.encode("utf-8") == body
 
 
-@pytest.mark.parametrize("body", [b"", b" ", b"\n\n\t  \r\n"])
+@pytest.mark.parametrize(
+    "body", [b"", b" ", b"\n\n\t  \r\n", b"\xef\xbb\xbf", b"\xef\xbb\xbf\r\n \n"]
+)
 def test_an_empty_or_blank_body_is_an_empty_document(body: bytes) -> None:
     with pytest.raises(DomainError) as caught:
         new_document(HEADERS, body)

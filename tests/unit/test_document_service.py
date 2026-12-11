@@ -5,7 +5,7 @@ from typing import cast
 from uuid import uuid4
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from knowledge_api.config import Settings
 from knowledge_api.data.documents import select_shared_duplicate
@@ -13,6 +13,7 @@ from knowledge_api.data.engine import make_engine
 from knowledge_api.domain.documents import NewDocument
 from knowledge_api.domain.errors import DomainError, ErrorCode
 from knowledge_api.domain.principal import Principal
+from knowledge_api.providers.fakes import FakeEmbedder
 from knowledge_api.services.documents import DocumentService
 from tests.api.helpers import NO_DATABASE
 
@@ -24,6 +25,12 @@ def test_a_duplicate_is_never_looked_up_among_no_groups() -> None:
 
     with pytest.raises(ValueError, match="at least one group"):
         asyncio.run(select_shared_duplicate(cast(AsyncConnection, None), principal, "a" * 64, []))
+
+
+def make_service(engine: AsyncEngine) -> DocumentService:
+    return DocumentService(
+        engine, FakeEmbedder(), chunk_max_chars=1500, max_chunks_per_document=200
+    )
 
 
 def document(group_slugs: frozenset[str]) -> NewDocument:
@@ -56,7 +63,7 @@ def test_no_groups_to_share_with_is_an_unknown_group_without_a_query(
     async def create() -> None:
         engine = make_engine(Settings(_env_file=None, database_url=NO_DATABASE))
         try:
-            await DocumentService(engine).create(principal, document(group_slugs))
+            await make_service(engine).create(principal, document(group_slugs))
         finally:
             await engine.dispose()
 
@@ -72,7 +79,7 @@ def test_a_principal_in_no_group_reads_and_deletes_nothing_without_a_query() -> 
 
     async def calls() -> tuple[object, ErrorCode, ErrorCode]:
         engine = make_engine(Settings(_env_file=None, database_url=NO_DATABASE))
-        service = DocumentService(engine)
+        service = make_service(engine)
         try:
             listed = await service.list_readable(principal, 50)
             with pytest.raises(DomainError) as read:

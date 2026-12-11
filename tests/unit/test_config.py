@@ -89,6 +89,8 @@ def test_a_malformed_url_is_refused_without_quoting_it(url: str) -> None:
         "db_pool_timeout_s",
         "ready_timeout_s",
         "max_document_bytes",
+        "chunk_max_chars",
+        "max_chunks_per_document",
     ],
 )
 @pytest.mark.parametrize("value", [0, -1])

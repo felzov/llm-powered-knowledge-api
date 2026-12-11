@@ -72,6 +72,7 @@ def test_error_code_values_are_stable() -> None:
         "unsupported_media_type",
         "invalid_encoding",
         "empty_document",
+        "too_many_chunks",
         "missing_title",
         "unknown_group",
         "budget_exceeded",

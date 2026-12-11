@@ -1,4 +1,7 @@
-"""Deterministic fakes for the provider Protocols. Test code only: no network, no randomness.
+"""Deterministic fakes for the provider Protocols: no network, no randomness.
+
+The tests use both. `FakeEmbedder` is also what the app embeds with until a real embedder is
+configured, so an upload runs end to end on a machine without the model.
 
 `FakeEmbedder` derives each vector from a hash of the text, so the same text always gets the same
 vector, in any process. Similar texts do *not* get similar vectors: the fake proves the pipeline
