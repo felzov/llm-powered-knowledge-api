@@ -7,10 +7,12 @@ only from documents the caller is allowed to read, with citations the server has
 the retrieved text, or abstains when the documents do not contain the answer. Retrieval and answer
 quality are measured against a versioned golden set.
 
-> **Status: phase 2 of 8 (tenants, API keys, document lifecycle) is built. So far the API
-> authenticates API keys and stores, lists, describes and deletes documents (`/documents`), next
-> to `/health`, `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`,
-> `/openapi.json`). Documents cannot be searched or asked about yet.** A portfolio project, not a
+> **Status: phase 3 of 8 (chunking, embeddings, access-filtered retrieval) is in progress. So far
+> the API authenticates API keys; stores, lists, describes and deletes documents (`/documents`),
+> chunking and embedding each upload; and searches the documents a caller may read (`/search`),
+> next to `/health`, `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`,
+> `/openapi.json`). Embedding uses a fake model until the local one is wired in, so search
+> results are not ranked by meaning yet. Documents cannot be asked about yet.** A portfolio project, not a
 > production service. The goal is explicit, tested behaviour on the risky paths (access control
 > before retrieval, prompt injection from documents, citation correctness, provider failures,
 > cost limits), not feature breadth. It will not claim that hallucinations or prompt injection
@@ -138,6 +140,40 @@ the list has no paging beyond `limit`, so a reader of more than 100 documents ca
 older ones; whoever may read a document may delete it, there are no read-only members; and a
 delete cannot be undone. That a hidden document answers like a missing one is true of the
 response, not of its timing.
+
+## Searching
+
+```bash
+curl -X POST http://127.0.0.1:8000/search \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "how do I restart the worker?", "k": 5}'
+# 200 {"results": [{"document_id": "...", "document_version": 1, "title": "Runbook",
+#      "heading_path": ["Runbook", "Restart"], "char_start": 120, "char_end": 410,
+#      "score": 0.83}]}
+```
+
+A result points at a part of a document (its headings and a character range in the stored
+text) and never carries the text itself. `score` is the cosine similarity between the query and
+that part: it ranks the results of one query and is not a probability. Only the documents you
+may read are searched, inside the database query: a document you may not read neither appears
+nor takes the place of one you may.
+
+`query` is 1 to 1000 characters and not blank; `k` is a whole number from 1 to 20 (default 5).
+The `Content-Type` header is not checked, and a field sent twice counts with its last value.
+
+| Answer | When |
+|---|---|
+| 401 `unauthorized` | as for an upload; the body is not read before the key is checked |
+| 413 `payload_too_large` | a body over 16 KiB |
+| 422 `invalid_request` | a body that is not that JSON object: no or blank `query`, a longer one, `k` out of range or not a JSON integer (`true`, `"5"` and `5.0` are refused), or any other field |
+| 503 `provider_unavailable` | the embedder failed or returned a vector that cannot be compared |
+| 504 `provider_timeout` | the embedder did not answer in time |
+
+Limits today: until the local model is configured (`make run` uses a fake one), the order of the
+results means nothing; documents uploaded before the chunk tables existed (migration `0002`) are
+not searchable until uploaded again; and the query is never logged, so a poor result cannot be
+traced to its query from the logs.
 
 ## License
 

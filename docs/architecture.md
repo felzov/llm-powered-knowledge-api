@@ -1,11 +1,13 @@
 # Architecture
 
-> **Target design.** Phase 2 of 8 is built: of everything below, only the contracts exist
-> (answer and error shapes, the citation verifier, the provider Protocols with their fakes, the
-> golden-set schema), plus the app skeleton (error handlers, the request log, `/health` and
-> `/ready`), the tables for tenants, groups, keys and documents, API-key authentication, and
-> uploading, listing, reading and deleting documents (`/documents`). Nothing is chunked, embedded,
-> searched or answered yet. The "Built in" column says which phase builds each part. Vector storage,
+> **Target design.** Phase 2 of 8 is built and phase 3 is in progress: of everything below,
+> only the contracts exist (answer and error shapes, the citation verifier, the provider
+> Protocols with their fakes, the golden-set schema), plus the app skeleton (error handlers, the
+> request log, `/health` and `/ready`), the tables for tenants, groups, keys, documents and
+> chunks, API-key authentication, uploading, listing, reading and deleting documents
+> (`/documents`), chunking and embedding each upload (with a fake embedder until phase 3 wires in
+> the local model), and searching what the caller may read (`/search`). Nothing is answered yet.
+> The "Built in" column says which phase builds each part. Vector storage,
 > the embedding source and chunking are decided in
 > [ADR 0001](adr/0001-retrieval-storage-providers-chunking.md): PostgreSQL with pgvector and an
 > exact scan, a local embedding model, heading-aware chunks. The embedding model therefore runs
@@ -141,8 +143,14 @@ chunks or vectors.
 Only vectors of the named embedding model, with as many dimensions as the query, are compared.
 PostgreSQL refuses to compare vectors of different sizes, so without that condition one wrong row
 would fail every search that reaches it. The cost is that such a chunk is never found and nothing
-reports it: the check at upload is what keeps wrong vectors out of the table. Nothing calls this
-function yet: `/search` is next.
+reports it: the check at upload is what keeps wrong vectors out of the table.
+
+`/search` (`services/search.py`) is its one caller so far. It embeds the query before taking a
+connection, and checks the vector first: one of another size than the embedder's would match
+nothing, and the search would answer 200 with no results while the embedder is broken, so it is
+answered 503 and logged instead. A caller in no group gets no results without an embedding or a
+query. The request body is read by the route only after authentication, up to 16 KiB, and parsed
+strictly (`domain/search.py`). Results are references and a score, never chunk text.
 
 ## Invariants
 
