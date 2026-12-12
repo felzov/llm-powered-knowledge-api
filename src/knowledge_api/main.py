@@ -5,7 +5,7 @@ and disposes of the engine. The tests use it, with fakes where they need them.
 
 `create_app_from_settings()`: what `make run` serves (`uvicorn --factory`). It embeds with the
 fake embedder until a real one is configured: uploads are chunked and embedded, but vectors of
-the fake mean nothing, so a search over them ranks by nothing meaningful. Its lifespan creates
+the fake mean nothing, so `/search` over them ranks by nothing meaningful. Its lifespan creates
 the engine from settings on startup and disposes of it on shutdown, after the server has stopped
 taking requests. Creating the engine does not connect: the app starts while PostgreSQL is down,
 and `/ready` answers 503 until it is reachable. A failure during startup is logged by the
@@ -21,7 +21,7 @@ from typing import Self
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from knowledge_api.api import documents, health
+from knowledge_api.api import documents, health, search
 from knowledge_api.api.dependencies import ReadinessProbe
 from knowledge_api.api.errors import register_error_handlers
 from knowledge_api.api.request_log import RequestLogMiddleware
@@ -32,6 +32,7 @@ from knowledge_api.providers.protocols import Embedder
 from knowledge_api.services.auth import Authenticator
 from knowledge_api.services.documents import DocumentService
 from knowledge_api.services.readiness import DatabaseReadiness
+from knowledge_api.services.search import SearchService
 
 type Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
 
@@ -106,6 +107,7 @@ def _set_state(
         chunk_max_chars=limits.chunk_max_chars,
         max_chunks_per_document=limits.max_chunks_per_document,
     )
+    app.state.search = SearchService(engine, embedder)
 
 
 def _new_app(lifespan: Lifespan | None) -> FastAPI:
@@ -116,6 +118,7 @@ def _new_app(lifespan: Lifespan | None) -> FastAPI:
     app.add_middleware(RequestLogMiddleware)
     app.include_router(health.router)
     app.include_router(documents.router)
+    app.include_router(search.router)
     return app
 
 

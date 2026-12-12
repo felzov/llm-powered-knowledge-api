@@ -7,6 +7,7 @@ from fastapi import Depends, Request
 from knowledge_api.domain.principal import Principal
 from knowledge_api.services.auth import Authenticator
 from knowledge_api.services.documents import DocumentService
+from knowledge_api.services.search import SearchService
 
 
 class ReadinessProbe(Protocol):
@@ -32,6 +33,11 @@ def _documents(request: Request) -> DocumentService:
     return service
 
 
+def _search(request: Request) -> SearchService:
+    service: SearchService = request.app.state.search
+    return service
+
+
 def _max_document_bytes(request: Request) -> int:
     cap: int = request.app.state.max_document_bytes
     return cap
@@ -40,4 +46,5 @@ def _max_document_bytes(request: Request) -> int:
 AppReadiness = Annotated[ReadinessProbe, Depends(_readiness)]
 MaxDocumentBytes = Annotated[int, Depends(_max_document_bytes)]
 AppDocuments = Annotated[DocumentService, Depends(_documents)]
+AppSearch = Annotated[SearchService, Depends(_search)]
 CurrentPrincipal = Annotated[Principal, Depends(_principal)]
