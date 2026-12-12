@@ -11,8 +11,8 @@ quality are measured against a versioned golden set.
 > the API authenticates API keys; stores, lists, describes and deletes documents (`/documents`),
 > chunking and embedding each upload; and searches the documents a caller may read (`/search`),
 > next to `/health`, `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`,
-> `/openapi.json`). Embedding uses a fake model until the local one is wired in, so search
-> results are not ranked by meaning yet. Documents cannot be asked about yet.** A portfolio project, not a
+> `/openapi.json`). Embedding uses a fake model unless the local one is switched on (below), so
+> by default search results are not ranked by meaning. Documents cannot be asked about yet.** A portfolio project, not a
 > production service. The goal is explicit, tested behaviour on the risky paths (access control
 > before retrieval, prompt injection from documents, citation correctness, provider failures,
 > cost limits), not feature breadth. It will not claim that hallucinations or prompt injection
@@ -170,10 +170,33 @@ The `Content-Type` header is not checked, and a field sent twice counts with its
 | 503 `provider_unavailable` | the embedder failed or returned a vector that cannot be compared |
 | 504 `provider_timeout` | the embedder did not answer in time |
 
-Limits today: until the local model is configured (`make run` uses a fake one), the order of the
-results means nothing; documents uploaded before the chunk tables existed (migration `0002`) are
+Limits today: unless the local model is switched on (`make run` uses a fake one by default),
+the order of the results means nothing; documents uploaded before the chunk tables existed (migration `0002`) are
 not searchable until uploaded again; and the query is never logged, so a poor result cannot be
 traced to its query from the logs.
+
+## Embedding with the local model
+
+By default the app embeds with a fake: it needs no model and keeps the tests and CI offline, but
+its vectors mean nothing. The real embedder is `BAAI/bge-small-en-v1.5`, run in the app's own
+process ([ADR 0001](docs/adr/0001-retrieval-storage-providers-chunking.md)):
+
+```bash
+make model                 # downloads it once (about 134 MB) into .model-cache/
+EMBEDDER=local make run    # loads it from there at startup; never downloads
+```
+
+Without the model in `MODEL_CACHE_DIR`, an app with `EMBEDDER=local` refuses to start and says
+to run `make model`. One embedding call (an upload's chunks, or a query) may take
+`EMBED_TIMEOUT_S` (default 30 s, an assumption, not a measured value); past it the request gets
+504 `provider_timeout`, and a model that fails gets 503 `provider_unavailable`.
+
+Limits today: embeddings run one at a time on one thread, so a large upload delays the searches
+behind it; a call that times out while the model is working on it cannot be stopped, and the
+thread finishes it before taking the next; and vectors are kept per model, so **switching
+`EMBEDDER` leaves every document embedded by the other model unsearchable** (a search answers
+200 with no results, and nothing is logged) until it is uploaded again. The same holds for
+documents uploaded before the chunk tables existed.
 
 ## License
 

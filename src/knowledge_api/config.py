@@ -4,6 +4,7 @@ All limits and timeouts are explicit here. The defaults are placeholders for the
 from `compose.yaml`, not measured values.
 """
 
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
@@ -42,6 +43,15 @@ class Settings(BaseSettings):
     # The most chunks one document may have. Every chunk is embedded during the upload, so
     # this bounds the work one request can cause; over it the upload gets 413.
     max_chunks_per_document: int = Field(default=200, gt=0)
+
+    # Which embedder the app uses: `fake` (the default: no model needed, but its vectors mean
+    # nothing, so search ranks by nothing) or `local` (the model from `make model`).
+    embedder: Literal["fake", "local"] = "fake"
+    # Where `make model` puts the local model, and where the app loads it from.
+    model_cache_dir: Path = Path(".model-cache")
+    # One embedding call, waiting included: the most chunks of one upload take some seconds on a
+    # CPU (an assumption from the P1 spike, about 0.1 s per chunk), a query a fraction of one.
+    embed_timeout_s: float = Field(default=30.0, gt=0)
 
     # For this application's own loggers (`knowledge_api.*`).
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

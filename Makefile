@@ -1,7 +1,7 @@
 .RECIPEPREFIX = >
 
 .PHONY: install lint format typecheck test test-integration check check-all up down run \
-	db-migrate db-revision seed
+	db-migrate db-revision seed model
 
 # The test database from `make up` (created by docker/postgres-init). Test code refuses a database
 # whose name does not end in `_test`; a direct `pytest -m integration` run without this variable
@@ -61,6 +61,11 @@ db-migrate:
 db-revision:
 > @test -n "$(ID)" && test -n "$(NAME)" || { echo 'usage: make db-revision ID=0002 NAME="what it does"' >&2; exit 2; }
 > uv run --locked alembic revision --rev-id "$(ID)" -m "$(NAME)"
+
+# Downloads the local embedding model (about 134 MB) into MODEL_CACHE_DIR, once. The app uses it
+# with EMBEDDER=local; tests and CI never do.
+model:
+> uv run --locked python -m scripts.download_model
 
 # Issues an API key in DATABASE_URL's database and prints it once; only its hash is stored.
 # Creates the tenant, groups and principal if missing: `make -s seed TENANT=acme PRINCIPAL=alice

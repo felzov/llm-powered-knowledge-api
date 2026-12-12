@@ -4,11 +4,12 @@
 and disposes of the engine. The tests use it, with fakes where they need them.
 
 `create_app_from_settings()`: what `make run` serves (`uvicorn --factory`). It embeds with the
-fake embedder until a real one is configured: uploads are chunked and embedded, but vectors of
-the fake mean nothing, so `/search` over them ranks by nothing meaningful. Its lifespan creates
-the engine from settings on startup and disposes of it on shutdown, after the server has stopped
-taking requests. Creating the engine does not connect: the app starts while PostgreSQL is down,
-and `/ready` answers 503 until it is reachable. A failure during startup is logged by the
+embedder `EMBEDDER` names: `fake` by default, whose vectors mean nothing, so `/search` over them
+ranks by nothing meaningful; or `local`, the model from `make model`. Its lifespan loads that
+embedder and creates the engine from settings on startup, and disposes of both on shutdown, after
+the server has stopped taking requests. A local model that is not there stops the startup.
+Creating the engine does not connect: the app starts while PostgreSQL is down, and `/ready`
+answers 503 until it is reachable. A failure during startup is logged by the
 server with its message; the lifespan handles settings only, never request data.
 """
 
@@ -28,6 +29,7 @@ from knowledge_api.api.request_log import RequestLogMiddleware
 from knowledge_api.config import Settings
 from knowledge_api.data.engine import make_engine
 from knowledge_api.providers.fakes import FakeEmbedder
+from knowledge_api.providers.local_embedder import LocalEmbedder, load_local_embedder
 from knowledge_api.providers.protocols import Embedder
 from knowledge_api.services.auth import Authenticator
 from knowledge_api.services.documents import DocumentService
@@ -55,6 +57,7 @@ class Limits:
 
 
 _APP_LOGGER = "knowledge_api"
+logger = logging.getLogger(__name__)
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 
 
@@ -73,12 +76,14 @@ def create_app_from_settings(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # Loaded first: a missing model fails the start before anything else exists.
+        embedder = _make_embedder(resolved)
         engine = make_engine(resolved)
         _set_state(
             app,
             DatabaseReadiness(engine, timeout_s=resolved.ready_timeout_s),
             engine,
-            FakeEmbedder(),
+            embedder,
             Limits.of(resolved),
         )
         try:
@@ -86,8 +91,19 @@ def create_app_from_settings(settings: Settings | None = None) -> FastAPI:
         finally:
             # Closes the pooled connections; the requests in flight have finished by now.
             await engine.dispose()
+            if isinstance(embedder, LocalEmbedder):
+                embedder.close()
 
     return _new_app(lifespan)
+
+
+def _make_embedder(settings: Settings) -> Embedder:
+    if settings.embedder == "local":
+        local = load_local_embedder(settings.model_cache_dir, timeout_s=settings.embed_timeout_s)
+        logger.info("embedding with %s (%d dimensions)", local.model_id, local.dimension)
+        return local
+    logger.warning("embedding with the fake embedder: search results are not ranked by meaning")
+    return FakeEmbedder()
 
 
 def _set_state(
