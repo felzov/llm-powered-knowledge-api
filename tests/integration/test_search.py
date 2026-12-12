@@ -21,8 +21,10 @@ from knowledge_api.domain.errors import MESSAGES, ErrorCode
 from knowledge_api.domain.search import BODY_MAX_BYTES, K_MAX, QUERY_MAX_CHARS
 from knowledge_api.providers.errors import ProviderTimeoutError, ProviderUnavailableError
 from knowledge_api.providers.fakes import FakeEmbedder
+from knowledge_api.providers.local_embedder import DIMENSION, MODEL_NAME, LocalEmbedder
 from knowledge_api.services.provisioning import issue_key
 from tests.integration.api_helpers import bearer, captured_log_text, capturing_all_logs, run_api
+from tests.unit.test_local_embedder import StubModel
 
 # Stands in for document text and for query text: neither may appear in a log line or a body
 # other than the query's own response, which must not hold document text either.
@@ -288,3 +290,39 @@ def test_neither_the_query_nor_the_document_text_is_logged(
     assert "POST /search 422" in logged
     assert QUERY_CANARY not in logged
     assert DOCUMENT_CANARY not in logged
+
+
+def test_vectors_from_the_local_embedder_are_stored_and_found(
+    db_settings_for: Callable[..., Settings],
+) -> None:
+    # The real adapter over a stub model: its numpy output must arrive as storable floats.
+    embedder = LocalEmbedder(StubModel(), timeout_s=5)
+
+    async def scenario(
+        client: httpx.AsyncClient, engine: AsyncEngine, app: FastAPI
+    ) -> tuple[httpx.Response, Any]:
+        key = await issue_key(engine, tenant="acme", principal="alice", groups=["staff"])
+        await upload(client, key)
+        response = await search(client, key, "anything", k=1)
+        async with engine.connect() as connection:
+            stored = (
+                await connection.execute(
+                    text(
+                        "SELECT DISTINCT embedding_model_id, vector_dims(embedding) "
+                        "FROM chunk_embeddings"
+                    )
+                )
+            ).all()
+        return response, stored
+
+    try:
+        response, stored = run_api(db_settings_for(), scenario, embedder=embedder)
+    finally:
+        embedder.close()
+
+    assert response.status_code == 200
+    # The stub gives a query the same vector as a document's first chunk.
+    [result] = response.json()["results"]
+    assert result["char_start"] == CHUNKS[0].char_start
+    assert result["score"] == pytest.approx(1.0)
+    assert [tuple(row) for row in stored] == [(MODEL_NAME, DIMENSION)]
