@@ -1,7 +1,7 @@
 .RECIPEPREFIX = >
 
 .PHONY: install lint format typecheck test test-integration check check-all up down run \
-	db-migrate db-revision seed model
+	db-migrate db-revision seed model chunk-tokens
 
 # The test database from `make up` (created by docker/postgres-init). Test code refuses a database
 # whose name does not end in `_test`; a direct `pytest -m integration` run without this variable
@@ -66,6 +66,14 @@ db-revision:
 # with EMBEDDER=local; tests and CI never do.
 model:
 > uv run --locked python -m scripts.download_model
+
+# Counts the tokens of every chunk of the repositories' Markdown with the local model (after
+# `make model`): `make chunk-tokens REPOS="../repo-a ../repo-b"`. Prints numbers, never text.
+# The script exits 0 (under the limit), 3 (findings: see the verdict lines) or 2 (cannot run);
+# make reports 3 and 2 as `Error 3` / `Error 2` and itself exits 2 for both.
+chunk-tokens:
+> @test -n "$(REPOS)" || { echo 'usage: make chunk-tokens REPOS="../repo-a ../repo-b"' >&2; exit 2; }
+> uv run --locked python -m scripts.check_chunk_tokens $(REPOS)
 
 # Issues an API key in DATABASE_URL's database and prints it once; only its hash is stored.
 # Creates the tenant, groups and principal if missing: `make -s seed TENANT=acme PRINCIPAL=alice
