@@ -329,7 +329,7 @@ def test_a_section_with_only_its_heading_is_a_chunk() -> None:
 
 
 def test_the_default_cap_keeps_an_ordinary_section_whole() -> None:
-    doc = "# Title\n\n" + "A sentence of ordinary prose. " * 40 + "\n"
+    doc = "# Title\n\n" + "A sentence of ordinary prose. " * 30 + "\n"
 
     assert len(doc) < CHUNK_MAX_CHARS
     assert texts(chunk_document(doc, MD)) == [doc]

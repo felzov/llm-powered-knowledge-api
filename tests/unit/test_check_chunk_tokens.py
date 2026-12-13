@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from knowledge_api.config import Settings
+from knowledge_api.domain.chunking import CHUNK_MAX_CHARS
 from knowledge_api.providers.local_embedder import LocalEmbedder, ModelNotAvailableError
 from scripts import check_chunk_tokens as script
 from scripts.check_chunk_tokens import (
@@ -28,6 +29,7 @@ from tests.unit.test_local_embedder import StubModel
 
 CANARY = "CANARY-chunk-4b1e"
 FENCE = "```\n" + "z" * 3000 + "\n```"
+EVERY_CHUNK_UNDER = f"verdict: every chunk within CHUNK_MAX_CHARS={CHUNK_MAX_CHARS} is under"
 
 
 def settings(**values: Any) -> Settings:
@@ -195,9 +197,7 @@ def test_the_report_holds_numbers_and_paths_never_text() -> None:
     assert lines[0] == "header"
     assert CANARY not in "\n".join(lines)
     assert any("r/docs/0.md #0 @0" in line for line in lines)
-    assert lines[-1] == (
-        f"verdict: every chunk within CHUNK_MAX_CHARS=1500 is under {TOKEN_LIMIT} tokens"
-    )
+    assert lines[-1] == f"{EVERY_CHUNK_UNDER} {TOKEN_LIMIT} tokens"
 
 
 @pytest.mark.parametrize(("count", "findings"), [(TOKEN_LIMIT - 1, False), (TOKEN_LIMIT, True)])
@@ -212,11 +212,11 @@ def test_a_chunk_within_the_cap_at_the_limit_is_a_finding(count: int, findings: 
         assert f"chunk count within the cap at the {TOKEN_LIMIT}-token limit: 1" in lines
         assert lines[-1] == (
             f"verdict: 1 chunk(s) within the cap reach {TOKEN_LIMIT} tokens; "
-            "CHUNK_MAX_CHARS=1500 is too high for these files"
+            f"CHUNK_MAX_CHARS={CHUNK_MAX_CHARS} is too high for these files"
         )
     else:
         assert f"chunk count within the cap at the {TOKEN_LIMIT}-token limit: 0" in lines
-        assert lines[-1].startswith("verdict: every chunk within CHUNK_MAX_CHARS=1500 is under")
+        assert lines[-1].startswith(EVERY_CHUNK_UNDER)
 
 
 def test_a_code_block_over_the_cap_at_the_limit_is_a_limitation_not_a_finding() -> None:
@@ -232,7 +232,7 @@ def test_a_code_block_over_the_cap_at_the_limit_is_a_limitation_not_a_finding() 
         "(their end is not embedded, whatever the cap): 1"
     ) in lines
     assert any(line.startswith(f"   {TOKEN_LIMIT}") and "r/docs/1.md #1" in line for line in lines)
-    assert lines[-1].startswith("verdict: every chunk within CHUNK_MAX_CHARS=1500 is under")
+    assert lines[-1].startswith(EVERY_CHUNK_UNDER)
 
 
 def test_the_fewest_characters_per_token_leave_out_truncated_chunks() -> None:

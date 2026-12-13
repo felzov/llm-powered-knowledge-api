@@ -12,6 +12,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
+from knowledge_api.domain.chunking import CHUNK_MAX_CHARS
+
 # The SQLAlchemy dialect and driver every DATABASE_URL must name. Named explicitly rather than left
 # to SQLAlchemy's default for `postgresql://`, which is a synchronous driver: the engine is async.
 DATABASE_DRIVER = "postgresql+asyncpg"
@@ -38,8 +40,8 @@ class Settings(BaseSettings):
     # assumption until a real corpus has been loaded, not a measured value.
     max_document_bytes: int = Field(default=1_048_576, gt=0)
     # A chunk's longest text, in characters: kept below the embedding model's 512-token input
-    # limit (an assumption for English text until the model's tokenizer has measured it).
-    chunk_max_chars: int = Field(default=1500, gt=0)
+    # limit. The default is the chunker's, measured with the model's tokenizer (ADR 0001).
+    chunk_max_chars: int = Field(default=CHUNK_MAX_CHARS, gt=0)
     # The most chunks one document may have. Every chunk is embedded during the upload, so
     # this bounds the work one request can cause; over it the upload gets 413.
     max_chunks_per_document: int = Field(default=200, gt=0)

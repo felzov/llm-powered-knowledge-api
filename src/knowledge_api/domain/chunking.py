@@ -34,9 +34,10 @@ import re
 from dataclasses import dataclass
 from typing import Final
 
-# Below the embedding model's 512-token input limit for English text (assumed; checked with the
-# model's tokenizer when the real embedder is added). A config value once ingest uses it.
-CHUNK_MAX_CHARS: Final = 1500
+# Below the embedding model's 512-token input limit: at 1000 characters the densest chunk of the
+# measured Markdown had 395 tokens, at 1200 one reached the limit (ADR 0001, `make chunk-tokens`).
+# Measured on those files, not guaranteed for any text. The default of `CHUNK_MAX_CHARS` in config.
+CHUNK_MAX_CHARS: Final = 1000
 
 _MARKDOWN: Final = "text/markdown"
 _PLAIN: Final = "text/plain"

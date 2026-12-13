@@ -1,0 +1,27 @@
+check_chunk_tokens 2026-12-13 13:16 UTC
+model BAAI/bge-small-en-v1.5 | fastembed 0.9.1 | onnxruntime 1.32.0 | python 3.12.16 | macOS-27.2.1-arm64-arm-64bit
+repositories: banking-ledger-api@0842c5e8c83c (1 files) banking-transaction-analytics@c5f4ce35c89f (18 files) distributed-task-processing-platform@aeb9d2708335 (17 files) realtime-event-processing-system@f6a804f9f8ce (16 files)
+token limit 512, measured on a probe text
+settings: CHUNK_MAX_CHARS=1000 MAX_CHUNKS_PER_DOCUMENT=200 MAX_DOCUMENT_BYTES=1048576 EMBED_TIMEOUT_S=30
+files: 52 measured, 0 refused by the upload rules
+chunk count: 717; chars median 735, max 2655; tokens median 197, max 512
+most tokens in a chunk within the cap: 395
+fewest characters per token below the limit: 1.89
+chunk count over CHUNK_MAX_CHARS (a code block, never cut): 7
+longest 10 by tokens (tokens, chars, file #ordinal @offset):
+   512   2655  realtime-event-processing-system/docs/measurements.md #11 @4790
+   512   2001  banking-transaction-analytics/docs/api.md #4 @1634
+   395    982  distributed-task-processing-platform/README.md #8 @5185
+   363    885  banking-transaction-analytics/docs/ledger-accounts.md #1 @369
+   359    846  realtime-event-processing-system/README.md #9 @5275
+   356    976  banking-transaction-analytics/docs/api.md #6 @3683
+   351    991  banking-ledger-api/README.md #6 @4274
+   347    905  banking-ledger-api/README.md #5 @3369
+   340    800  distributed-task-processing-platform/README.md #9 @6167
+   338    993  distributed-task-processing-platform/docs/adr/README.md #1 @109
+chunk count within the cap at the 512-token limit: 0
+code blocks over the cap at the 512-token limit (their end is not embedded, whatever the cap): 2
+   512   2001  banking-transaction-analytics/docs/api.md #4 @1634
+   512   2655  realtime-event-processing-system/docs/measurements.md #11 @4790
+embedding, one call per file: 36.6 s in all; slowest 1.86 s for 35 chunk(s) (distributed-task-processing-platform/docs/failure-modes.md); median 48 ms per chunk; failed or not timed: 0
+verdict: every chunk within CHUNK_MAX_CHARS=1000 is under 512 tokens

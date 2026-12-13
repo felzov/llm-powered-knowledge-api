@@ -1,12 +1,13 @@
 """Measure the chunk cap against the embedding model's token limit: `make chunk-tokens`.
 
 P3-D1 set `CHUNK_MAX_CHARS = 1500` on an assumption: that a chunk of that many characters stays
-under the 512 tokens bge-small-en-v1.5 reads. Past the limit, fastembed truncates and the end of
-the chunk is not embedded, so it cannot be found by what it says there. This checks the
-assumption on real Markdown files, the way an upload would treat them: the upload's own rules
-and limits, the app's chunker and settings. It counts each chunk's tokens with the model's own
-tokenizer, and embeds each file's chunks in one call through the app's adapter, as an upload
-does, timing it.
+under the 512 tokens bge-small-en-v1.5 reads. This script showed it did not, and the cap is now
+1000 (ADR 0001); it is rerun whenever the cap or the documents change. Past the limit, fastembed
+truncates and the end of the chunk is not embedded, so it cannot be found by what it says there.
+This checks the assumption on real Markdown files, the way an upload would treat them: the
+upload's own rules and limits, the app's chunker and settings. It counts each chunk's tokens with
+the model's own tokenizer, and embeds each file's chunks in one call through the app's adapter,
+as an upload does, timing it.
 
 Run by Max with the model from `make model`:
 `make chunk-tokens REPOS="../banking-ledger-api ../banking-transaction-analytics"`. From each

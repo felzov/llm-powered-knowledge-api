@@ -171,9 +171,9 @@ The `Content-Type` header is not checked, and a field sent twice counts with its
 | 504 `provider_timeout` | the embedder did not answer in time |
 
 Limits today: unless the local model is switched on (`make run` uses a fake one by default),
-the order of the results means nothing; documents uploaded before the chunk tables existed (migration `0002`) are
-not searchable until uploaded again; and the query is never logged, so a poor result cannot be
-traced to its query from the logs.
+the order of the results means nothing; documents uploaded before the chunk tables existed
+(migration `0002`) are not searchable until deleted and uploaded again; and the query is never
+logged, so a poor result cannot be traced to its query from the logs.
 
 ## Embedding with the local model
 
@@ -188,15 +188,36 @@ EMBEDDER=local make run    # loads it from there at startup; never downloads
 
 Without the model in `MODEL_CACHE_DIR`, an app with `EMBEDDER=local` refuses to start and says
 to run `make model`. One embedding call (an upload's chunks, or a query) may take
-`EMBED_TIMEOUT_S` (default 30 s, an assumption, not a measured value); past it the request gets
-504 `provider_timeout`, and a model that fails gets 503 `provider_unavailable`.
+`EMBED_TIMEOUT_S` (default 30 s); past it the request gets 504 `provider_timeout`, and a model
+that fails gets 503 `provider_unavailable`. On one laptop the slowest of 52 measured files (35
+chunks) took 1.9 s to embed, a single run, not a benchmark.
+
+Chunks are at most `CHUNK_MAX_CHARS` characters (default 1000) so that the model, which reads at
+most 512 tokens, embeds all of each one. The default was measured on 52 Markdown files from the
+author's earlier projects: their densest chunk at 1000 characters has 395 tokens; at 1200 one
+chunk reached the limit, and its end was not embedded. It is a measurement, not a guarantee: text
+denser than those files' (long tables, identifiers) fits fewer characters into 512 tokens. A code
+block is never cut, so one longer than the cap is embedded only up to the limit. To check the cap
+on other documents (with the model from `make model`):
+
+```bash
+make chunk-tokens REPOS="../repo-a ../repo-b"   # README.md and docs/**/*.md of each; numbers only
+```
+
+It exits 0 when every chunk within the cap is under the limit and every embedding call
+answered, and 3 when a chunk reaches the limit or an embedding call fails or times out (make
+shows both 3 and 2, "cannot run", as an error). The committed run is
+[`docs/measurements/chunk-tokens.txt`](docs/measurements/chunk-tokens.txt).
 
 Limits today: embeddings run one at a time on one thread, so a large upload delays the searches
 behind it; a call that times out while the model is working on it cannot be stopped, and the
 thread finishes it before taking the next; and vectors are kept per model, so **switching
 `EMBEDDER` leaves every document embedded by the other model unsearchable** (a search answers
-200 with no results, and nothing is logged) until it is uploaded again. The same holds for
-documents uploaded before the chunk tables existed.
+200 with no results, and nothing is logged) until it is deleted and uploaded again. The same
+holds for documents uploaded before the chunk tables existed. A document keeps the chunks it was
+stored with, so one uploaded before the cap changed keeps its longer chunks until it is deleted
+and uploaded again. Sending the same bytes to the same groups is not enough: it returns the
+stored document unchanged.
 
 ## License
 

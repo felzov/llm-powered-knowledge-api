@@ -30,6 +30,10 @@ def test_defaults_point_at_the_local_compose_database() -> None:
     assert loaded.embedder == "fake"
     assert loaded.model_cache_dir == Path(".model-cache")
     assert loaded.embed_timeout_s == 30.0
+    # Measured with `make chunk-tokens` (ADR 0001, update 2026-12-13): at 1200 a chunk reached
+    # the model's 512-token limit. Change it only with a new measurement.
+    assert loaded.chunk_max_chars == 1000
+    assert loaded.max_chunks_per_document == 200
 
 
 def test_values_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
