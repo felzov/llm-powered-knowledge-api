@@ -1,12 +1,13 @@
 # Architecture
 
-> **Target design.** Phase 2 of 8 is built and phase 3 is in progress: of everything below,
-> only the contracts exist (answer and error shapes, the citation verifier, the provider
-> Protocols with their fakes, the golden-set schema), plus the app skeleton (error handlers, the
-> request log, `/health` and `/ready`), the tables for tenants, groups, keys, documents and
-> chunks, API-key authentication, uploading, listing, reading and deleting documents
-> (`/documents`), chunking and embedding each upload (with a fake embedder until phase 3 wires in
-> the local model), and searching what the caller may read (`/search`). Nothing is answered yet.
+> **Target design.** Phase 3 of 8 is built: of everything below, only the contracts exist
+> (answer and error shapes, the citation verifier, the provider Protocols with their fakes, the
+> golden-set schema), plus the app skeleton (error handlers, the request log, `/health` and
+> `/ready`), the tables for tenants, groups, keys and documents, and for chunks and their
+> vectors (`chunks`, `chunk_embeddings`), API-key authentication, uploading, listing, reading and
+> deleting documents (`/documents`), chunking and embedding each upload (with a fake embedder by
+> default, or the local model), and searching what the caller may read (`/search`). Nothing is
+> answered yet.
 > The "Built in" column says which phase builds each part. Vector storage,
 > the embedding source and chunking are decided in
 > [ADR 0001](adr/0001-retrieval-storage-providers-chunking.md): PostgreSQL with pgvector and an
@@ -68,7 +69,7 @@ sequenceDiagram
 |---|---|---|---|
 | 1 | Missing, malformed, unknown or revoked key | 401 `unauthorized`, one body for all four | Phase 2 |
 | 2 | Budget exhausted, or no budget for the period | 429 `budget_exceeded`, no provider call | Phase 6 |
-| 3 | Embedding provider slow or down | 504 `provider_timeout` / 503 `provider_unavailable` | Phase 6 |
+| 3 | Embedding model slow or failing | 504 `provider_timeout` / 503 `provider_unavailable` (as `/search` already answers) | Phase 3 (deadline `EMBED_TIMEOUT_S`); retries and budget phase 6 |
 | 3 | A document the caller may not read | Never retrieved: the filter is in the SQL query, not applied after it | Phase 3 |
 | 4 | Nothing close enough | 200 abstained `insufficient_evidence`, no model call | Phase 4 |
 | 5 | Model slow, rate-limited or down | Bounded retries within one deadline, then 504 / 503 | Phase 6 |
@@ -97,8 +98,8 @@ transaction, so no connection is held while the embedder works; then one transac
 both checks, because either can change while the embedder runs, and writes the document, its
 group links, its chunks and one vector per chunk. A vector of the wrong number or size, or one
 that cannot be stored, is refused before that transaction: the column has no fixed size, so a
-wrong one would be stored and its chunk never found. Until a real embedder is configured the app
-embeds with the deterministic fake, whose vectors carry no meaning.
+wrong one would be stored and its chunk never found. Unless `EMBEDDER=local`, the app embeds
+with the deterministic fake, whose vectors carry no meaning (§ Embedding).
 
 The size cap is enforced while reading: the body is counted chunk by chunk and reading stops
 with the chunk that crosses the cap (`api/body.py`). The caller is authenticated and the headers
@@ -151,6 +152,34 @@ nothing, and the search would answer 200 with no results while the embedder is b
 answered 503 and logged instead. A caller in no group gets no results without an embedding or a
 query. The request body is read by the route only after authentication, up to 16 KiB, and parsed
 strictly (`domain/search.py`). Results are references and a score, never chunk text.
+
+## Embedding
+
+`EMBEDDER` picks the embedder at startup: `fake` (the default, so tests and CI never need the
+model) or `local`, `BAAI/bge-small-en-v1.5` through fastembed (`providers/local_embedder.py`,
+[ADR 0001](adr/0001-retrieval-storage-providers-chunking.md)). The local model is loaded from
+`MODEL_CACHE_DIR` before the database engine is made, with downloads off; `make model` is the
+only thing that downloads it. Its size is measured on a probe text at load. A missing or damaged
+model, or one of another size, stops the app from starting. A model that cannot be loaded from
+the cache names its cause and the fix (`make model`); one that loads but fails the probe text
+stops with its cause only.
+
+The model is CPU work, so it runs on the embedder's own single worker thread and never on the
+event loop or the default thread pool. One deadline, `EMBED_TIMEOUT_S`, covers both the wait for
+that thread and the model's work:
+
+| What happens | Answer |
+|---|---|
+| The deadline passes | 504 `provider_timeout`; nothing is stored |
+| The model raises, or a query gets other than one vector | 503 `provider_unavailable`; nothing is stored |
+| A vector of the wrong number or size, `NaN`, or all zeros | 503 `provider_unavailable` (checked by the upload and search services, for any embedder) |
+
+All three are logged without the text (a model failure by its exception's type name), and the
+responses carry fixed messages, so the model's own message cannot reach one. A call that timed
+out cannot be stopped: Python cannot kill a thread, so the model finishes it, and the next call
+waits behind it. The chunk cap (`CHUNK_MAX_CHARS`, 1000)
+keeps chunks under the model's 512-token input; it was measured with `make chunk-tokens` on
+real Markdown and holds for those files, not for any text (ADR 0001, update 2026-12-13).
 
 ## Invariants
 
