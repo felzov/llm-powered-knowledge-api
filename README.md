@@ -7,10 +7,12 @@ only from documents the caller is allowed to read, with citations the server has
 the retrieved text, or abstains when the documents do not contain the answer. Retrieval and answer
 quality are measured against a versioned golden set.
 
-> **Status: phase 2 of 8 (tenants, API keys, document lifecycle) is built. So far the API
-> authenticates API keys and stores, lists, describes and deletes documents (`/documents`), next
-> to `/health`, `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`,
-> `/openapi.json`). Documents cannot be searched or asked about yet.** A portfolio project, not a
+> **Status: phase 3 of 8 (chunking, embeddings, access-filtered retrieval) is in progress. So far
+> the API authenticates API keys; stores, lists, describes and deletes documents (`/documents`),
+> chunking and embedding each upload; and searches the documents a caller may read (`/search`),
+> next to `/health`, `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`,
+> `/openapi.json`). Embedding uses a fake model unless the local one is switched on (below), so
+> by default search results are not ranked by meaning. Documents cannot be asked about yet.** A portfolio project, not a
 > production service. The goal is explicit, tested behaviour on the risky paths (access control
 > before retrieval, prompt injection from documents, citation correctness, provider failures,
 > cost limits), not feature breadth. It will not claim that hallucinations or prompt injection
@@ -82,12 +84,15 @@ it travel in headers, not in the URL, because URLs end up in logs.
 |---|---|
 | 401 `unauthorized` | no key, a malformed, unknown or revoked key, or a wrong secret: one identical response |
 | 413 `payload_too_large` | a body over `MAX_DOCUMENT_BYTES` (default 1 MiB, an assumption, not a measured value) |
+| 413 `too_many_chunks` | a document that splits into more than `MAX_CHUNKS_PER_DOCUMENT` chunks (default 200) |
 | 415 `unsupported_media_type` | not `text/markdown` or `text/plain`, or a charset other than UTF-8 |
 | 422 `missing_title` | no `Document-Title`, or a blank one |
 | 422 `invalid_request` | a title over 200 characters or with anything but printable ASCII, or a header sent twice |
 | 422 `unknown_group` | no group, a group that does not exist, or one the caller is not in: one identical response |
 | 422 `empty_document` | an empty or whitespace-only body |
 | 422 `invalid_encoding` | a body that is not valid UTF-8, or contains a NUL byte |
+| 503 `provider_unavailable` | the embedder failed or returned vectors that cannot be stored; nothing was stored |
+| 504 `provider_timeout` | the embedder did not answer in time; nothing was stored |
 
 The body is counted while it arrives and reading stops at the cap, so an oversized upload is
 never held in memory whole by the application. A `Content-Length` over the cap is refused
@@ -135,6 +140,84 @@ the list has no paging beyond `limit`, so a reader of more than 100 documents ca
 older ones; whoever may read a document may delete it, there are no read-only members; and a
 delete cannot be undone. That a hidden document answers like a missing one is true of the
 response, not of its timing.
+
+## Searching
+
+```bash
+curl -X POST http://127.0.0.1:8000/search \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "how do I restart the worker?", "k": 5}'
+# 200 {"results": [{"document_id": "...", "document_version": 1, "title": "Runbook",
+#      "heading_path": ["Runbook", "Restart"], "char_start": 120, "char_end": 410,
+#      "score": 0.83}]}
+```
+
+A result points at a part of a document (its headings and a character range in the stored
+text) and never carries the text itself. `score` is the cosine similarity between the query and
+that part: it ranks the results of one query and is not a probability. Only the documents you
+may read are searched, inside the database query: a document you may not read neither appears
+nor takes the place of one you may.
+
+`query` is 1 to 1000 characters and not blank; `k` is a whole number from 1 to 20 (default 5).
+The `Content-Type` header is not checked, and a field sent twice counts with its last value.
+
+| Answer | When |
+|---|---|
+| 401 `unauthorized` | as for an upload; the body is not read before the key is checked |
+| 413 `payload_too_large` | a body over 16 KiB |
+| 422 `invalid_request` | a body that is not that JSON object: no or blank `query`, a longer one, `k` out of range or not a JSON integer (`true`, `"5"` and `5.0` are refused), or any other field |
+| 503 `provider_unavailable` | the embedder failed or returned a vector that cannot be compared |
+| 504 `provider_timeout` | the embedder did not answer in time |
+
+Limits today: unless the local model is switched on (`make run` uses a fake one by default),
+the order of the results means nothing; documents uploaded before the chunk tables existed
+(migration `0002`) are not searchable until deleted and uploaded again; and the query is never
+logged, so a poor result cannot be traced to its query from the logs.
+
+## Embedding with the local model
+
+By default the app embeds with a fake: it needs no model and keeps the tests and CI offline, but
+its vectors mean nothing. The real embedder is `BAAI/bge-small-en-v1.5`, run in the app's own
+process ([ADR 0001](docs/adr/0001-retrieval-storage-providers-chunking.md)):
+
+```bash
+make model                 # downloads it once (about 134 MB) into .model-cache/
+EMBEDDER=local make run    # loads it from there at startup; never downloads
+```
+
+Without the model in `MODEL_CACHE_DIR`, an app with `EMBEDDER=local` refuses to start and says
+to run `make model`. One embedding call (an upload's chunks, or a query) may take
+`EMBED_TIMEOUT_S` (default 30 s); past it the request gets 504 `provider_timeout`, and a model
+that fails gets 503 `provider_unavailable`. On one laptop the slowest of 52 measured files (35
+chunks) took 1.9 s to embed, a single run, not a benchmark.
+
+Chunks are at most `CHUNK_MAX_CHARS` characters (default 1000) so that the model, which reads at
+most 512 tokens, embeds all of each one. The default was measured on 52 Markdown files from the
+author's earlier projects: their densest chunk at 1000 characters has 395 tokens; at 1200 one
+chunk reached the limit, and its end was not embedded. It is a measurement, not a guarantee: text
+denser than those files' (long tables, identifiers) fits fewer characters into 512 tokens. A code
+block is never cut, so one longer than the cap is embedded only up to the limit. To check the cap
+on other documents (with the model from `make model`):
+
+```bash
+make chunk-tokens REPOS="../repo-a ../repo-b"   # README.md and docs/**/*.md of each; numbers only
+```
+
+It exits 0 when every chunk within the cap is under the limit and every embedding call
+answered, and 3 when a chunk reaches the limit or an embedding call fails or times out (make
+shows both 3 and 2, "cannot run", as an error). The committed run is
+[`docs/measurements/chunk-tokens.txt`](docs/measurements/chunk-tokens.txt).
+
+Limits today: embeddings run one at a time on one thread, so a large upload delays the searches
+behind it; a call that times out while the model is working on it cannot be stopped, and the
+thread finishes it before taking the next; and vectors are kept per model, so **switching
+`EMBEDDER` leaves every document embedded by the other model unsearchable** (a search answers
+200 with no results, and nothing is logged) until it is deleted and uploaded again. The same
+holds for documents uploaded before the chunk tables existed. A document keeps the chunks it was
+stored with, so one uploaded before the cap changed keeps its longer chunks until it is deleted
+and uploaded again. Sending the same bytes to the same groups is not enough: it returns the
+stored document unchanged.
 
 ## License
 

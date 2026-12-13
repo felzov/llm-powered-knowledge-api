@@ -26,6 +26,14 @@ def test_defaults_point_at_the_local_compose_database() -> None:
     assert loaded.ready_timeout_s == 2.0
     assert loaded.max_document_bytes == 1024 * 1024
     assert loaded.log_level == "INFO"
+    # Tests and CI never need the model: the fake is what an unconfigured app embeds with.
+    assert loaded.embedder == "fake"
+    assert loaded.model_cache_dir == Path(".model-cache")
+    assert loaded.embed_timeout_s == 30.0
+    # Measured with `make chunk-tokens` (ADR 0001, update 2026-12-13): at 1200 a chunk reached
+    # the model's 512-token limit. Change it only with a new measurement.
+    assert loaded.chunk_max_chars == 1000
+    assert loaded.max_chunks_per_document == 200
 
 
 def test_values_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -89,6 +97,9 @@ def test_a_malformed_url_is_refused_without_quoting_it(url: str) -> None:
         "db_pool_timeout_s",
         "ready_timeout_s",
         "max_document_bytes",
+        "chunk_max_chars",
+        "max_chunks_per_document",
+        "embed_timeout_s",
     ],
 )
 @pytest.mark.parametrize("value", [0, -1])
@@ -113,3 +124,18 @@ def test_a_local_env_file_is_read_and_its_unknown_keys_are_ignored(
 def test_an_unknown_log_level_is_refused(level: str) -> None:
     with pytest.raises(ValidationError):
         settings(log_level=level)
+
+
+@pytest.mark.parametrize("name", ["Local", "fastembed", "real", ""])
+def test_an_unknown_embedder_is_refused(name: str) -> None:
+    with pytest.raises(ValidationError):
+        settings(embedder=name)
+
+
+def test_the_embedder_is_chosen_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EMBEDDER", "local")
+    monkeypatch.setenv("MODEL_CACHE_DIR", "/models")
+
+    loaded = settings()
+
+    assert (loaded.embedder, loaded.model_cache_dir) == ("local", Path("/models"))

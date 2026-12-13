@@ -15,7 +15,9 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from knowledge_api.config import Settings
-from knowledge_api.main import create_app
+from knowledge_api.main import Limits, create_app
+from knowledge_api.providers.fakes import FakeEmbedder
+from knowledge_api.providers.protocols import Embedder
 from knowledge_api.services.readiness import DatabaseReadiness
 from tests.integration.conftest import run_with_engine
 from tests.migration_helpers import migrate
@@ -28,11 +30,12 @@ def run_api[T](
     scenario: Callable[[httpx.AsyncClient, AsyncEngine, FastAPI], Awaitable[T]],
     *,
     fresh: bool = True,
+    embedder: Embedder | None = None,
 ) -> T:
     """Run `scenario` with a client for the real app on `engine`.
 
     Migrates down and up first, unless `fresh` is false: then the rows of an earlier step of
-    the same test are kept.
+    the same test are kept. The app embeds with `embedder`, a new `FakeEmbedder` by default.
     """
 
     async def body(engine: AsyncEngine) -> T:
@@ -42,7 +45,8 @@ def run_api[T](
         app = create_app(
             readiness=DatabaseReadiness(engine, timeout_s=READY_TIMEOUT_S),
             engine=engine,
-            max_document_bytes=settings.max_document_bytes,
+            embedder=embedder if embedder is not None else FakeEmbedder(),
+            limits=Limits.of(settings),
         )
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:

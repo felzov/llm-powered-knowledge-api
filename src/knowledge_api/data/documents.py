@@ -1,7 +1,7 @@
 """Queries for documents. Every one takes the caller as a parameter."""
 
 from collections.abc import Collection
-from typing import Any, Final
+from typing import Final
 from uuid import UUID
 
 from sqlalchemy import RowMapping, Text, bindparam, text
@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from knowledge_api.data.visibility import GROUP_IDS, READABLE, caller_parameters
 from knowledge_api.domain.documents import DocumentSummary, NewDocument
 from knowledge_api.domain.principal import Principal
 
@@ -34,15 +35,6 @@ _SELECT_SHARED_DUPLICATE: Final = text(
     "AND dg.group_id = ANY(:group_ids)) = cardinality(:group_ids) "
     "ORDER BY d.created_at, d.id LIMIT 1"
 ).bindparams(bindparam("group_ids", type_=ARRAY(PG_UUID(as_uuid=True))))
-_GROUP_IDS: Final = bindparam("group_ids", type_=ARRAY(PG_UUID(as_uuid=True)))
-# The one rule for what a caller may read, used by every read and by the delete: the document
-# is in the caller's tenant and linked to at least one of the caller's groups. A document that
-# fails it is not a row of the result, exactly like a document that does not exist.
-_READABLE: Final = (
-    "d.tenant_id = :tenant_id AND EXISTS (SELECT 1 FROM document_groups dg "
-    "WHERE dg.tenant_id = d.tenant_id AND dg.document_id = d.id "
-    "AND dg.group_id = ANY(:group_ids))"
-)
 # Never `content`. Of the document's groups, only those the caller is in.
 _SUMMARY: Final = (
     "d.id, d.title, d.media_type, d.checksum_sha256, d.byte_size, d.version, d.created_at, "
@@ -53,22 +45,22 @@ _SUMMARY: Final = (
 )
 # Newest first. The id breaks ties, so the order is the same on every call.
 _SELECT_READABLE: Final = text(
-    f"SELECT {_SUMMARY} FROM documents d WHERE {_READABLE} "
+    f"SELECT {_SUMMARY} FROM documents d WHERE {READABLE} "
     "ORDER BY d.created_at DESC, d.id DESC LIMIT :limit"
-).bindparams(_GROUP_IDS)
+).bindparams(GROUP_IDS)
 _SELECT_ONE_READABLE: Final = text(
-    f"SELECT {_SUMMARY} FROM documents d WHERE d.id = :document_id AND {_READABLE}"
-).bindparams(_GROUP_IDS)
+    f"SELECT {_SUMMARY} FROM documents d WHERE d.id = :document_id AND {READABLE}"
+).bindparams(GROUP_IDS)
 # The check and the delete are one statement: there is no moment between "may the caller?"
 # and "delete it". The document's group links go with it (ON DELETE CASCADE).
 _DELETE_READABLE: Final = text(
-    f"DELETE FROM documents d WHERE d.id = :document_id AND {_READABLE} RETURNING d.id"
-).bindparams(_GROUP_IDS)
+    f"DELETE FROM documents d WHERE d.id = :document_id AND {READABLE} RETURNING d.id"
+).bindparams(GROUP_IDS)
 _INSERT_DOCUMENT: Final = text(
     "INSERT INTO documents "
     "(tenant_id, title, media_type, content, checksum_sha256, byte_size, created_by) "
     "VALUES (:tenant_id, :title, :media_type, :content, :checksum_sha256, :byte_size, "
-    ":created_by) RETURNING id"
+    ":created_by) RETURNING id, version"
 )
 _INSERT_DOCUMENT_GROUP: Final = text(
     "INSERT INTO document_groups (tenant_id, document_id, group_id) "
@@ -115,10 +107,6 @@ async def select_shared_duplicate(
     return UUID(str(document_id)) if document_id is not None else None
 
 
-def _caller(principal: Principal) -> dict[str, Any]:
-    return {"tenant_id": principal.tenant_id, "group_ids": sorted(principal.group_ids)}
-
-
 def _summary(row: RowMapping) -> DocumentSummary:
     return DocumentSummary(
         id=UUID(str(row["id"])),
@@ -135,7 +123,9 @@ def _summary(row: RowMapping) -> DocumentSummary:
 async def select_readable_documents(
     connection: AsyncConnection, principal: Principal, limit: int
 ) -> list[DocumentSummary]:
-    result = await connection.execute(_SELECT_READABLE, {**_caller(principal), "limit": limit})
+    result = await connection.execute(
+        _SELECT_READABLE, {**caller_parameters(principal), "limit": limit}
+    )
     return [_summary(row) for row in result.mappings()]
 
 
@@ -143,7 +133,7 @@ async def select_readable_document(
     connection: AsyncConnection, principal: Principal, document_id: UUID
 ) -> DocumentSummary | None:
     result = await connection.execute(
-        _SELECT_ONE_READABLE, {**_caller(principal), "document_id": document_id}
+        _SELECT_ONE_READABLE, {**caller_parameters(principal), "document_id": document_id}
     )
     row = result.mappings().one_or_none()
     return _summary(row) if row is not None else None
@@ -154,7 +144,7 @@ async def delete_readable_document(
 ) -> bool:
     """Delete the document if the caller may read it. False if there was nothing to delete."""
     result = await connection.execute(
-        _DELETE_READABLE, {**_caller(principal), "document_id": document_id}
+        _DELETE_READABLE, {**caller_parameters(principal), "document_id": document_id}
     )
     return result.scalar_one_or_none() is not None
 
@@ -164,8 +154,9 @@ async def insert_document(
     principal: Principal,
     document: NewDocument,
     group_ids: Collection[UUID],
-) -> UUID:
-    """Store the document and its group links. The caller's transaction makes it one step."""
+) -> tuple[UUID, int]:
+    """Store the document and its group links; its id and version. One step in the caller's
+    transaction."""
     result = await connection.execute(
         _INSERT_DOCUMENT,
         {
@@ -178,7 +169,8 @@ async def insert_document(
             "created_by": principal.id,
         },
     )
-    document_id = UUID(str(result.scalar_one()))
+    row = result.one()
+    document_id, version = UUID(str(row.id)), int(row.version)
     await connection.execute(
         _INSERT_DOCUMENT_GROUP,
         [
@@ -186,4 +178,4 @@ async def insert_document(
             for group_id in group_ids
         ],
     )
-    return document_id
+    return document_id, version

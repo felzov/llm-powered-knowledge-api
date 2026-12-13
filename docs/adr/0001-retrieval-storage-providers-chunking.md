@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-07 (options drafted 2026-12-04, decided after the phase 1 spike)
+- **Updated:** 2026-12-13 (chunking parameters measured in phase 3: see the update below)
 
 ## Context
 
@@ -58,7 +59,8 @@ written; § Spike results says which of them were checked and what was not.
     paragraph boundaries when a section is over the size cap; overlap 0; the heading path starts
     with the document's H1; `chunk.text == document.text[char_start:char_end]` always holds. The
     cap stays below the embedding model's 512-token input limit; its value and the rule for
-    merging tiny sections are fixed with the chunker in phase 3.
+    merging tiny sections are fixed with the chunker in phase 3 (update 2026-12-13: 1000
+    characters, no merging).
 
 ## Consequences
 
@@ -93,6 +95,70 @@ written; § Spike results says which of them were checked and what was not.
 - Chunk sizes are uneven, and a document without headings is split by paragraphs only.
 - New dependencies (`pgvector` support for SQLAlchemy, `fastembed`, `anthropic`) are each added in
   the phase that first needs them.
+
+## Update 2026-12-13: chunking parameters, measured
+
+Phase 3 built the chunker, the local embedder and search, and fixed the parameters rule 10 left
+open. Rules 1–9 are unchanged.
+
+1. **The chunk cap is 1000 characters** (`CHUNK_MAX_CHARS`), not the 1500 planned. 1500 was an
+   assumption that a chunk that long stays under the 512 tokens the model reads; measured, it
+   did not.
+2. **Tiny sections are not merged.** One chunk is one heading path, which is what citations and
+   golden labels point at. A section with only its heading is a chunk too, embedded from its
+   heading alone; only empty or whitespace-only chunks are dropped. The phase 5 metrics show
+   whether such chunks crowd out useful ones.
+3. **A document may have at most 200 chunks** (`MAX_CHUNKS_PER_DOCUMENT`); over that the upload
+   is refused with 413 `too_many_chunks`. Every chunk is embedded during the upload, so this
+   bounds the work one request causes.
+
+### The measurement
+
+`make chunk-tokens` (`scripts/check_chunk_tokens.py`) treats files as an upload does, with the
+upload's own rules, the app's chunker and its settings. It counts every chunk's tokens with the
+model's own tokenizer, and embeds each file's chunks in one call through the app's adapter,
+timing it. fastembed counts tokens after truncating, so a count never exceeds the limit: a chunk
+counted at 512 was cut, or fills the limit exactly. The limit itself is measured on a probe text
+first. Input: `README.md` and `docs/**/*.md` of the author's four earlier projects, 52 files,
+none refused, the files the phase 1 spike read. Three runs by Max on 2026-12-13, one laptop CPU,
+the same commits of those repositories; the run at 1000 is committed as
+[`docs/measurements/chunk-tokens.txt`](../measurements/chunk-tokens.txt), the other two are
+quoted here.
+
+| Cap (chars) | Chunks | Within the cap, at 512 tokens | Most tokens within the cap | Fewest chars per token | Over the cap (code blocks) | Embedding: median per chunk, slowest file |
+|---|---|---|---|---|---|---|
+| 1500 | 519 | 3 (1409–1421 chars) | 512 | 2.00 | 2 | 74 ms, 2.07 s |
+| 1200 | 616 | 1 (1191 chars) | 512 | 2.00 | 4 | 57 ms, 1.86 s |
+| 1000 | 717 | **0** | **395** | 1.89 | 7 | 48 ms, 1.86 s (35 chunks) |
+
+"Fewest chars per token" counts only chunks under the limit, whose count is not cut off.
+
+### Consequences of the update
+
+- **The cap is measured on these files, not guaranteed.** The densest text measured has 1.89
+  characters per token; a whole 1000-character chunk that dense would be about 530 tokens, over
+  the limit. In these files that density occurs only in shorter chunks. Text denser than this
+  (long tables, identifiers, non-English text) can reach the limit at 1000 characters. The check
+  is rerun when the cap or the documents change, first with the eval corpus in phase 5.
+- **A code block is never cut**, so one longer than the cap is a chunk of its own, longer than
+  the cap, and the model embeds only its first 512 tokens. Two blocks in these files (2001 and
+  2655 characters) reach the limit at every cap measured; no cap changes that. Splitting code
+  blocks is not planned until the eval shows such a chunk missed.
+- **Smaller chunks mean more of them**: 717 instead of 519 for the same files (+38%). A document
+  needs at least one chunk per 1000 characters outside code blocks (a code block is one chunk
+  however long), so one with more than about 200,000 such characters is refused with
+  `too_many_chunks` well before the 1 MiB `MAX_DOCUMENT_BYTES`.
+- **Documents keep the chunks they were stored with.** One stored at the old cap keeps its
+  longer chunks until it is deleted and uploaded again: sending the same bytes to the same
+  groups returns the stored document unchanged. Re-indexing is phase 7.
+- **The embedding timeout has a measurement behind it.** `EMBED_TIMEOUT_S` stays 30 s; the
+  slowest file took 1.9 s to embed, in single runs on one machine with nothing else running. The
+  model runs on its own single thread, so concurrent uploads queue, and the queue counts toward
+  each call's deadline; that was not measured.
+- **Open: onnxruntime's telemetry.** The adapter calls `onnxruntime.disable_telemetry_events()`
+  before it loads the model, but importing onnxruntime on macOS already logs a telemetry
+  message, before that call runs. Whether anything is sent before telemetry is disabled has not
+  been checked. This ADR does not claim telemetry is off.
 
 ## Alternatives considered
 

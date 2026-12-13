@@ -10,3 +10,5 @@ dist/
 build/
 *.egg-info/
 .env
+# The local embedding model (`make model`).
+.model-cache/

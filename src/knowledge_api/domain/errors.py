@@ -25,6 +25,7 @@ class ErrorCode(StrEnum):
     UNSUPPORTED_MEDIA_TYPE = "unsupported_media_type"
     INVALID_ENCODING = "invalid_encoding"
     EMPTY_DOCUMENT = "empty_document"
+    TOO_MANY_CHUNKS = "too_many_chunks"
     MISSING_TITLE = "missing_title"
     UNKNOWN_GROUP = "unknown_group"
     BUDGET_EXCEEDED = "budget_exceeded"
@@ -46,6 +47,7 @@ MESSAGES: dict[ErrorCode, str] = {
     ErrorCode.UNSUPPORTED_MEDIA_TYPE: "the content type must be text/markdown or text/plain, UTF-8",
     ErrorCode.INVALID_ENCODING: "the document is not valid UTF-8 text",
     ErrorCode.EMPTY_DOCUMENT: "the document is empty",
+    ErrorCode.TOO_MANY_CHUNKS: "the document is too long to index",
     ErrorCode.MISSING_TITLE: "a document title is required",
     # The same message for a group that does not exist and one the caller is not in, so group
     # names cannot be probed.

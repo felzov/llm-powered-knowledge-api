@@ -16,7 +16,8 @@ from pydantic import SecretStr
 from knowledge_api.config import Settings
 from knowledge_api.data.engine import make_engine
 from knowledge_api.domain.errors import MESSAGES, ErrorCode
-from knowledge_api.main import create_app
+from knowledge_api.main import Limits, create_app
+from knowledge_api.providers.fakes import FakeEmbedder
 
 # Nothing listens on port 1, so a connection is refused at once. Creating an engine does not
 # connect: the tests in this directory never reach a database.
@@ -44,7 +45,8 @@ def make_app(readiness: FakeReadiness | None = None) -> FastAPI:
     return create_app(
         readiness=readiness if readiness is not None else FakeReadiness(),
         engine=engine,
-        max_document_bytes=settings.max_document_bytes,
+        embedder=FakeEmbedder(),
+        limits=Limits.of(settings),
     )
 
 

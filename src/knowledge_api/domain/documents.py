@@ -126,7 +126,8 @@ def new_document(headers: UploadHeaders, body: bytes) -> NewDocument:
     # Valid UTF-8, but not text: PostgreSQL cannot store a NUL in a text column either.
     if "\x00" in content:
         raise DomainError(ErrorCode.INVALID_ENCODING)
-    if not content.strip():
+    # A byte order mark is not text: one alone at the start leaves the document empty.
+    if not content.removeprefix("\ufeff").strip():
         raise DomainError(ErrorCode.EMPTY_DOCUMENT)
     return NewDocument(
         title=headers.title,

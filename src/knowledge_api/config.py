@@ -4,12 +4,15 @@ All limits and timeouts are explicit here. The defaults are placeholders for the
 from `compose.yaml`, not measured values.
 """
 
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
+
+from knowledge_api.domain.chunking import CHUNK_MAX_CHARS
 
 # The SQLAlchemy dialect and driver every DATABASE_URL must name. Named explicitly rather than left
 # to SQLAlchemy's default for `postgresql://`, which is a synchronous driver: the engine is async.
@@ -36,6 +39,21 @@ class Settings(BaseSettings):
     # The largest document an upload may carry, in bytes of the request body: 1 MiB. An
     # assumption until a real corpus has been loaded, not a measured value.
     max_document_bytes: int = Field(default=1_048_576, gt=0)
+    # A chunk's longest text, in characters: kept below the embedding model's 512-token input
+    # limit. The default is the chunker's, measured with the model's tokenizer (ADR 0001).
+    chunk_max_chars: int = Field(default=CHUNK_MAX_CHARS, gt=0)
+    # The most chunks one document may have. Every chunk is embedded during the upload, so
+    # this bounds the work one request can cause; over it the upload gets 413.
+    max_chunks_per_document: int = Field(default=200, gt=0)
+
+    # Which embedder the app uses: `fake` (the default: no model needed, but its vectors mean
+    # nothing, so search ranks by nothing) or `local` (the model from `make model`).
+    embedder: Literal["fake", "local"] = "fake"
+    # Where `make model` puts the local model, and where the app loads it from.
+    model_cache_dir: Path = Path(".model-cache")
+    # One embedding call, waiting included: the most chunks of one upload take some seconds on a
+    # CPU (an assumption from the P1 spike, about 0.1 s per chunk), a query a fraction of one.
+    embed_timeout_s: float = Field(default=30.0, gt=0)
 
     # For this application's own loggers (`knowledge_api.*`).
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
