@@ -28,11 +28,13 @@ def main(settings: Settings | None = None) -> int:
     cache_dir = resolved.model_cache_dir
     try:
         download_model(cache_dir)
-    except ValueError as error:
-        # fastembed's error once every source failed (after its own retries).
+    except Exception as error:
+        # fastembed's ValueError once every source failed (after its own retries); or, with a
+        # damaged copy already there, which the download keeps, the error of loading it.
         print(
             f"download_model: could not download {MODEL_NAME} into {cache_dir} ({error}); "
-            "check the network and run it again",
+            f"check the network, or delete {cache_dir} if it holds a damaged copy, "
+            "and run it again",
             file=sys.stderr,
         )
         return EXIT_FAILED

@@ -94,10 +94,15 @@ class LocalEmbedder:
 
 
 def load_local_embedder(cache_dir: Path, *, timeout_s: float) -> LocalEmbedder:
-    """The embedder over the model in `cache_dir`, or `ModelNotAvailableError` if it cannot run.
+    """The embedder over the model in `cache_dir`, or `ModelNotAvailableError` if it cannot run."""
+    return LocalEmbedder(load_model(cache_dir), timeout_s=timeout_s)
 
-    fastembed and onnxruntime are imported here, not at the top: they take a second or two to
-    import and are not needed while the app embeds with the fake.
+
+def load_model(cache_dir: Path) -> Any:
+    """fastembed's `TextEmbedding` from `cache_dir`, checked on a probe text; never downloads.
+
+    Or `ModelNotAvailableError`. fastembed and onnxruntime are imported here, not at the top:
+    they take a second or two to import and are not needed while the app embeds with the fake.
 
     Unlike a request's errors, these keep their cause: at startup there is no document or query
     text, only the cache path and the model name.
@@ -107,15 +112,18 @@ def load_local_embedder(cache_dir: Path, *, timeout_s: float) -> LocalEmbedder:
     _disable_telemetry()
     try:
         model = TextEmbedding(MODEL_NAME, cache_dir=str(cache_dir), local_files_only=True)
-    except ValueError as error:
-        # fastembed raises ValueError both for a missing model and for damaged files in the
-        # cache (a truncated tokenizer config, say), which `make model` alone does not repair.
+    except Exception as error:
+        # A missing model and damaged files alike: fastembed raises ValueError for both (a
+        # truncated tokenizer config, say), onnxruntime its own errors for a damaged model file
+        # whose size matches the download. `make model` alone repairs only the first.
         raise ModelNotAvailableError(
-            f"the embedding model {MODEL_NAME} could not be loaded from {cache_dir} ({error}): "
-            f"run `make model`; if it is there already, delete {cache_dir} and run it again"
+            f"the embedding model {MODEL_NAME} could not be loaded from {cache_dir} "
+            f"({type(error).__name__}: {error}): run `make model`; if it is there already and "
+            f"the cause names a damaged model or tokenizer file, delete {cache_dir} and run it "
+            "again"
         ) from error
     _check_dimension(model)
-    return LocalEmbedder(model, timeout_s=timeout_s)
+    return model
 
 
 # A constant, never user text: the load measures the model on it.

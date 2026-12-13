@@ -266,16 +266,28 @@ def test_a_model_that_cannot_embed_the_probe_is_refused(
     assert isinstance(caught.value.__cause__, RuntimeError)
 
 
+class InvalidProtobufError(Exception):
+    """Like onnxruntime's error for a damaged model file: an `Exception`, not a `ValueError`."""
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        # fastembed's, for a missing model and for a damaged tokenizer config alike.
+        ValueError("Expecting value: line 1 column 1 (char 0)"),
+        # onnxruntime's, for a damaged `model.onnx` whose size matches the download.
+        InvalidProtobufError("Load model failed: protobuf parsing failed"),
+    ],
+)
 def test_a_damaged_model_says_to_delete_the_cache_and_keeps_the_cause(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    error: Exception, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # fastembed raises ValueError for a missing model and for damaged files alike (a truncated
-    # tokenizer config, say); `make model` alone does not repair the second.
+    # `make model` alone does not repair damaged files: it finds them there and keeps them.
     import fastembed
 
     class Damaged(StubTextEmbedding):
         def __init__(self, model_name: str, **kwargs: Any) -> None:
-            raise ValueError("Expecting value: line 1 column 1 (char 0)")
+            raise error
 
     monkeypatch.setattr(fastembed, "TextEmbedding", Damaged)
 
@@ -285,7 +297,9 @@ def test_a_damaged_model_says_to_delete_the_cache_and_keeps_the_cause(
     message = str(caught.value)
     assert "run `make model`" in message
     assert f"delete {tmp_path}" in message
-    assert isinstance(caught.value.__cause__, ValueError)
+    # The type says what failed: onnxruntime's messages often do not.
+    assert f"({type(error).__name__}: {error})" in message
+    assert caught.value.__cause__ is error
 
 
 def test_telemetry_is_switched_off_before_the_model_loads(

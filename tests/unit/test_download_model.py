@@ -44,11 +44,23 @@ def test_a_model_that_loads_is_reported_and_its_thread_closed(
         loaded[0]._executor.submit(print)
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        # fastembed's, once every source failed.
+        ValueError("Could not load model from any source."),
+        # onnxruntime's: the download keeps a damaged copy it finds, then fails to load it.
+        RuntimeError("Could not load model from any source."),
+    ],
+)
 def test_a_failed_download_is_one_line_with_its_cause(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    error: Exception,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     def unreachable(cache_dir: Path) -> None:
-        raise ValueError("Could not load model from any source.")
+        raise error
 
     def never(cache_dir: Path, *, timeout_s: float) -> LocalEmbedder:
         raise AssertionError("loaded after a failed download")
@@ -63,7 +75,9 @@ def test_a_failed_download_is_one_line_with_its_cause(
     assert printed.out == ""
     assert printed.err.startswith("download_model: could not download")
     assert "(Could not load model from any source.)" in printed.err
-    assert printed.err.endswith("check the network and run it again\n")
+    assert printed.err.endswith(
+        f"check the network, or delete {tmp_path} if it holds a damaged copy, and run it again\n"
+    )
     assert printed.err.count("\n") == 1
 
 
