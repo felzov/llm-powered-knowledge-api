@@ -49,7 +49,12 @@ Four things constrain it:
    `refusal` → `refused` (no fallback to another model, ADR 0001 rule 9), any other than
    `end_turn` or a reply outside the schema → `invalid_model_output`. A reply whose status is
    `insufficient_evidence` is an abstention even if it carries citations.
-8. **Links in the answer that occur in no cited source are replaced** with `[link removed]`.
+8. **No link in the answer leads anywhere a cited source does not.** The answer's markup
+   characters (`\`, `[`, `]`, `<`, `>`, `&`) are escaped with a backslash, so no Markdown
+   link, image, reference, autolink, HTML tag or entity can form when a client renders it;
+   bare addresses (`https://…`, `mailto:`, `www.`), which some renderers link anyway, are
+   replaced with `[link removed]` unless a cited source holds the same address
+   (`domain/links.py`).
 9. **`query_log` records ids and outcomes, never text**: tenant, principal, outcome (answer,
    reason code or error code), retrieved and cited chunk ids, the count of rejected citations,
    `PROMPT_VERSION`, model id, latency and tokens. It is written after the answer; a failed
@@ -78,6 +83,11 @@ Four things constrain it:
   but it is likely shorter than the minimum prefix the provider caches, and everything after it
   (the token line, the sources, the question) changes per request. Whether caching would pay off
   is a question for the eval's cost figures.
+- Answers cannot carry a working Markdown link, even to a sourced address, and a client that
+  shows the text without rendering it shows the escaping backslashes. A filter that recognised
+  link syntax was tried first; two reviews found Markdown forms it missed (a reference-style
+  image, nested brackets, multi-line titles, autolinks), and escaping does not depend on
+  recognising them.
 - `query_log` cannot tell what was asked. Debugging a bad answer needs the question from the
   caller; that is the price of keeping questions out of storage.
 
