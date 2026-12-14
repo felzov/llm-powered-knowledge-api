@@ -20,8 +20,8 @@ quality are measured against a versioned golden set.
 > are eliminated.
 
 **Stack:** Python 3.12+, Pydantic v2, SQLAlchemy 2 (async, asyncpg), PostgreSQL with pgvector,
-FastAPI, Alembic, Docker Compose, pytest, Ruff, mypy, uv, GitHub Actions. A local embedding model
-and the Anthropic SDK arrive in the phases that need them. Why these, and what a spike measured
+FastAPI, Alembic, Docker Compose, pytest, Ruff, mypy, uv, GitHub Actions, a local embedding model
+(fastembed, `bge-small-en-v1.5`) and the Anthropic SDK (`anthropic` 2.20.0). Why these, and what a spike measured
 before choosing: [ADR 0001](docs/adr/0001-retrieval-storage-providers-chunking.md). Who may read
 what, how API keys are stored and why errors never quote the request:
 [ADR 0002](docs/adr/0002-access-control-and-api-keys.md).
@@ -195,6 +195,13 @@ curl -X POST http://127.0.0.1:8000/ask \
 question is embedded, the passages you may read are retrieved and the threshold applied, but a
 real model is wired in only with cost budgets (phase 6). The pipeline behind it is tested with
 scripted models; answer quality will be measured by the eval (phase 5), not by these tests.
+
+The real adapter exists (`providers/anthropic_model.py`: `claude-opus-5-5`, effort `low`,
+`max_tokens` 2000, one attempt, 30 s deadline) and is tested against a mock transport. One real
+call goes through it with `make ask-smoke` (about 0.02 USD; credentials from `ant auth login` or
+`ANTHROPIC_API_KEY`, never from `.env`): a plumbing check on one easy question, not a quality
+measure. The recorded run (`docs/measurements/ask-smoke.txt`, 2026-12-14): 5.4 s, 0.0095 USD,
+3 of 3 citations verified.
 
 How an answer is decided ([ADR 0003](docs/adr/0003-answer-contract.md)):
 

@@ -1,7 +1,10 @@
 # ADR 0003 — Answer contract: citations, abstention, injection containment
 
-- **Status:** Proposed (to be Accepted with the adapter, after one real call)
-- **Date:** 2026-12-13
+- **Status:** Accepted 2026-12-14, after one real call through the adapter
+  (`docs/measurements/ask-smoke.txt`: `end_turn` in 5.4 s, 1,138 input and 246 output tokens,
+  0.0095 USD at list price, 3 of 3 citations verified). One easy question checks the plumbing,
+  not answer quality (phase 5).
+- **Date:** 2026-12-13 (proposed), 2026-12-14 (accepted)
 
 ## Context
 
@@ -46,8 +49,11 @@ Four things constrain it:
    it.
 6. **The model has no tools**: text in, a schema-checked JSON reply out.
 7. **The reply's stop reason is read before anything is parsed**: `max_tokens` → `truncated`,
-   `refusal` → `refused` (no fallback to another model, ADR 0001 rule 9), any other than
-   `end_turn` or a reply outside the schema → `invalid_model_output`. A reply whose status is
+   `refusal` → `refused` (its category logged; no fallback to another model, ADR 0001 rule 9),
+   `end_turn` → the reply is read; any other the SDK knows (`stop_sequence`, `tool_use`,
+   `pause_turn`, `model_context_window_exceeded`) → `invalid_model_output`. An
+   `end_turn` reply must hold exactly one text block (thinking blocks are skipped) that parses
+   as `ModelOutput`, or it is `invalid_model_output` too. A reply whose status is
    `insufficient_evidence` is an abstention even if it carries citations.
 8. **No link in the answer leads anywhere a cited source does not.** The answer's markup
    characters (`\`, `[`, `]`, `<`, `>`, `&`) are escaped with a backslash, so no Markdown
@@ -59,6 +65,24 @@ Four things constrain it:
    reason code or error code), retrieved and cited chunk ids, the count of rejected citations,
    `PROMPT_VERSION`, model id, latency and tokens. It is written after the answer; a failed
    write is logged and the answer is still returned.
+10. **The adapter makes one bounded attempt and keeps text out of logs and traces**
+    (`providers/anthropic_model.py`). The SDK's retries are off (`max_retries=0`); one deadline
+    (`TIMEOUT_S`, 30 s, an assumption: the spike's calls took 1.3–5.6 s) bounds the whole call,
+    because the SDK's timeout applies to each network step. Every failure becomes a provider
+    error, `from None`: a timeout → `provider_timeout` (504); any error status, no connection,
+    or a reply that is not a valid message (not JSON, missing fields, negative token counts) →
+    `provider_unavailable` (503), with the status code and request id, or the failing field
+    paths, logged and never the body. Missing or unreadable credentials fail when the adapter is
+    built, as `provider_unavailable`, not on the first call. Replies are validated strictly by
+    the SDK, so a value the pinned SDK does not know yet (a new stop reason, content block type
+    or refusal category) is `provider_unavailable` too, and that billed reply's usage is lost.
+    Two SDK features that would carry the prompt elsewhere are switched off in code: its
+    OpenTelemetry spans (`open_telemetry=False`, so
+    `ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE=content` has no effect) and its DEBUG log,
+    which prints each request body (the `anthropic` logger is set to WARNING, which also
+    overrides `ANTHROPIC_LOG`, and a filter drops those lines even when the logger that writes
+    them is given its own level). Until budgets exist (phase 6) the app does not use the
+    adapter; only `make ask-smoke` does.
 
 ## Consequences
 
@@ -70,8 +94,8 @@ Four things constrain it:
   (ADR 0002) and has no tools, so injected text can reach only the caller's own answer, and only
   in what that answer says. The fence guarantee is about the text: a document cannot produce the
   real closing tag. Whether the model still treats a forged tag, or plain instructions, as
-  authoritative is behaviour, not syntax. Whether the model follows such text is
-  not something the code can decide; phase 5 measures it on injection cases and reports the rate.
+  authoritative is behaviour, not syntax: the code cannot decide it, and phase 5 measures it on
+  injection cases and reports the rate.
 - Strict quoting rejects some honest citations: a quote cut inside a word, fixed for a typo, or
   shortened with "…" fails. The verifier's limits are documented in `domain/citations.py`.
 - Short ids make a citation from another request's ids unresolvable by construction, but within
@@ -88,6 +112,15 @@ Four things constrain it:
   link syntax was tried first; two reviews found Markdown forms it missed (a reference-style
   image, nested brackets, multi-line titles, autolinks), and escaping does not depend on
   recognising them.
+- Every provider failure looks the same to a caller: a rate limit, an outage, a rejected
+  request and missing credentials are all 503. The log tells them apart by exception type and
+  status; phase 6's retry wrapper needs its own types for the ones worth retrying.
+- Strict validation trades one failure for another: a proxy's HTML page or a cut-off body is a
+  clean 503 instead of a crash, but a reply with a value the pinned SDK does not know is a 503
+  as well, billed and not counted. Phase 6 has to count such replies (or upgrade the SDK when
+  the API adds values), and its retry wrapper must not repeat them blindly.
+- Importing the adapter changes a logger it does not own (`anthropic`). Anyone debugging the SDK
+  with `ANTHROPIC_LOG=debug` gets nothing from it, by design: that output holds the prompt.
 - `query_log` cannot tell what was asked. Debugging a bad answer needs the question from the
   caller; that is the price of keeping questions out of storage.
 

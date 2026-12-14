@@ -1,0 +1,13 @@
+ask_smoke 2026-12-14 09:07 UTC
+model claude-opus-5-5 | prompt answer-2026-12-13.2 | effort low | max_tokens 2000 | timeout 30.0 s
+anthropic 2.20.0 | python 3.12.16
+question: How do I restart the ingest worker without losing queued jobs?
+latency 5.4 s
+stop_reason end_turn | tokens in 1138 out 246 | cost 0.0095 USD
+status answered
+answer: First pause the queue with `make pause-ingest` so the worker stops taking new jobs. Wait until the worker reports that its current batch is done, then stop it and start it again. Any jobs queued while it was paused remain in the queue and are processed once the worker is back, so nothing is lost.
+  cites S1, quote 71 chars, verified
+  cites S1, quote 94 chars, verified
+  cites S1, quote 102 chars, verified
+citations 3: verified 3, rejected 0
+verdict: answered, every citation verified

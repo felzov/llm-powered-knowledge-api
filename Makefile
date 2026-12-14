@@ -1,7 +1,7 @@
 .RECIPEPREFIX = >
 
 .PHONY: install lint format typecheck test test-integration check check-all up down run \
-	db-migrate db-revision seed model chunk-tokens
+	db-migrate db-revision seed model chunk-tokens ask-smoke
 
 # The test database from `make up` (created by docker/postgres-init). Test code refuses a database
 # whose name does not end in `_test`; a direct `pytest -m integration` run without this variable
@@ -74,6 +74,13 @@ model:
 chunk-tokens:
 > @test -n "$(REPOS)" || { echo 'usage: make chunk-tokens REPOS="../repo-a ../repo-b"' >&2; exit 2; }
 > uv run --locked python -m scripts.check_chunk_tokens $(REPOS)
+
+# One real call to the answer model (about 0.02 USD), run by Max, never by tests or CI.
+# Credentials: `ant auth login` or ANTHROPIC_API_KEY. Exit 0 (answered, citations verified),
+# 3 (another reply) or 2 (the call failed). Record, keeping the exit code:
+# `set -o pipefail; make -s ask-smoke | tee docs/measurements/ask-smoke.txt`.
+ask-smoke:
+> uv run --locked python -m scripts.ask_smoke
 
 # Issues an API key in DATABASE_URL's database and prints it once; only its hash is stored.
 # Creates the tenant, groups and principal if missing: `make -s seed TENANT=acme PRINCIPAL=alice

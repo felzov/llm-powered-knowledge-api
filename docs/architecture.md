@@ -80,7 +80,7 @@ sequenceDiagram
 | 3 | Embedding model slow or failing | 504 `provider_timeout` / 503 `provider_unavailable` (as `/search` already answers) | Phase 3 (deadline `EMBED_TIMEOUT_S`); retries and budget phase 6 |
 | 3 | A document the caller may not read | Never retrieved: the filter is in the SQL query, not applied after it | Phase 3 |
 | 4 | Nothing close enough | 200 abstained `insufficient_evidence`, no model call | Phase 4 |
-| 5 | Model slow, rate-limited or down | Bounded retries within one deadline, then 504 / 503 | Phase 6 |
+| 5 | Model slow, rate-limited or down | One attempt within a 30 s deadline, then 504 / 503 | Phase 4 (adapter, used only by `make ask-smoke`); bounded retries phase 6 |
 | 5 | Model refuses, or hits the token cap | 200 abstained `refused` / `truncated` | Phase 4 |
 | 5 | Reply does not match the schema | 200 abstained `invalid_model_output` | Phase 4 |
 | 5 | Model says the sources do not answer it | 200 abstained `insufficient_evidence` | Phase 4 |
