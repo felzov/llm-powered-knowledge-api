@@ -92,7 +92,14 @@ def test_the_writer_never_reads() -> None:
 
 
 def test_the_reader_has_one_statement_and_one_way_in() -> None:
+    # Two public functions read the result of the one statement, through one private function:
+    # references for `/search`, the same chunks with their text for `/ask`.
     source = SOURCES[READER]
     assert len(re.findall(r"\bFROM chunk_embeddings\b", source)) == 1
     assert len(re.findall(r"\btext\(", source)) == 1
-    assert re.findall(r"^(?:async )?def (\w+)", source, re.MULTILINE) == ["retrieve_visible_chunks"]
+    assert re.findall(r"^(?:async )?def (\w+)", source, re.MULTILINE) == [
+        "retrieve_visible_chunks",
+        "retrieve_visible_passages",
+        "_nearest",
+    ]
+    assert len(re.findall(r"\.execute\(", source)) == 1

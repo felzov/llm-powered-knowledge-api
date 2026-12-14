@@ -25,9 +25,11 @@ _ENGINE_LOGGER = "sqlalchemy.engine.Engine"
 class _NoResultRows(logging.Filter):
     """Drops what SQLAlchemy logs at DEBUG: the columns and every row of each result.
 
-    Rows hold key hashes and titles, and no engine option hides them (`hide_parameters` covers
-    statement parameters only). A filter on the logger works whatever level an operator sets,
-    now or later. Statements, logged at INFO, pass.
+    Rows hold key hashes, titles and document text (retrieval reads chunk text, for `/search`
+    and `/ask` alike), and no engine option hides them (`hide_parameters` covers statement
+    parameters only). This filter is what keeps document text out of the logs at DEBUG. A
+    filter on the logger works whatever level an operator sets, now or later. Statements, logged
+    at INFO, pass.
 
     It covers the logger `make_engine`'s engines write to. An engine created elsewhere with a
     `logging_name` writes to a child logger, which a filter here does not reach: `make_engine`

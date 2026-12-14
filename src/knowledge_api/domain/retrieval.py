@@ -1,6 +1,6 @@
 """What a search of the documents finds."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID
 
 
@@ -20,3 +20,15 @@ class RetrievedChunk:
     char_start: int
     char_end: int
     score: float
+
+
+@dataclass(frozen=True)
+class RetrievedPassage:
+    """A retrieved chunk with its text, for building a prompt. Only `/ask` reads text this way.
+
+    The text is document text: it is left out of `repr`, so a log line or a traceback that shows
+    a passage does not show what the document says.
+    """
+
+    chunk: RetrievedChunk
+    text: str = field(repr=False)
