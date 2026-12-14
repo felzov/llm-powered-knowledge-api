@@ -1,7 +1,10 @@
 """Application factories.
 
-`create_app(readiness=..., engine=..., embedder=..., limits=...)`: the caller owns what it passes
-and disposes of the engine. The tests use it, with fakes where they need them.
+`create_app(readiness=..., engine=..., embedder=..., limits=..., answer_model=...)`: the caller
+owns what it passes and disposes of the engine. The tests use it, with fakes where they need them.
+
+The answer model is always the abstaining fake in the served app (PLAN P4-D5): a real model is
+wired in only with budgets (phase 6), so `/ask` never makes a paid call yet.
 
 `create_app_from_settings()`: what `make run` serves (`uvicorn --factory`). It embeds with the
 embedder `EMBEDDER` names: `fake` by default, whose vectors mean nothing, so `/search` over them
@@ -22,15 +25,16 @@ from typing import Self
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from knowledge_api.api import documents, health, search
+from knowledge_api.api import ask, documents, health, search
 from knowledge_api.api.dependencies import ReadinessProbe
 from knowledge_api.api.errors import register_error_handlers
 from knowledge_api.api.request_log import RequestLogMiddleware
 from knowledge_api.config import Settings
 from knowledge_api.data.engine import make_engine
-from knowledge_api.providers.fakes import FakeEmbedder
+from knowledge_api.providers.fakes import AbstainingAnswerModel, FakeEmbedder
 from knowledge_api.providers.local_embedder import LocalEmbedder, load_local_embedder
-from knowledge_api.providers.protocols import Embedder
+from knowledge_api.providers.protocols import AnswerModel, Embedder
+from knowledge_api.services.ask import AskService
 from knowledge_api.services.auth import Authenticator
 from knowledge_api.services.documents import DocumentService
 from knowledge_api.services.readiness import DatabaseReadiness
@@ -46,6 +50,8 @@ class Limits:
     max_document_bytes: int
     chunk_max_chars: int
     max_chunks_per_document: int
+    ask_min_score: float
+    ask_top_k: int
 
     @classmethod
     def of(cls, settings: Settings) -> Self:
@@ -53,6 +59,8 @@ class Limits:
             max_document_bytes=settings.max_document_bytes,
             chunk_max_chars=settings.chunk_max_chars,
             max_chunks_per_document=settings.max_chunks_per_document,
+            ask_min_score=settings.ask_min_score,
+            ask_top_k=settings.ask_top_k,
         )
 
 
@@ -62,10 +70,16 @@ _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 
 
 def create_app(
-    *, readiness: ReadinessProbe, engine: AsyncEngine, embedder: Embedder, limits: Limits
+    *,
+    readiness: ReadinessProbe,
+    engine: AsyncEngine,
+    embedder: Embedder,
+    limits: Limits,
+    answer_model: AnswerModel | None = None,
 ) -> FastAPI:
     app = _new_app(lifespan=None)
-    _set_state(app, readiness, engine, embedder, limits)
+    model = AbstainingAnswerModel() if answer_model is None else answer_model
+    _set_state(app, readiness, engine, embedder, limits, model)
     return app
 
 
@@ -85,7 +99,9 @@ def create_app_from_settings(settings: Settings | None = None) -> FastAPI:
             engine,
             embedder,
             Limits.of(resolved),
+            AbstainingAnswerModel(),
         )
+        logger.warning("answering with the abstaining fake model: /ask never answers yet")
         try:
             yield
         finally:
@@ -112,6 +128,7 @@ def _set_state(
     engine: AsyncEngine,
     embedder: Embedder,
     limits: Limits,
+    answer_model: AnswerModel,
 ) -> None:
     # What the dependencies in `api/dependencies.py` read. The services share the one engine.
     app.state.readiness = readiness
@@ -124,6 +141,8 @@ def _set_state(
         max_chunks_per_document=limits.max_chunks_per_document,
     )
     app.state.search = SearchService(engine, embedder)
+    app.state.ask = AskService(engine, embedder, answer_model, min_score=limits.ask_min_score)
+    app.state.ask_top_k = limits.ask_top_k
 
 
 def _new_app(lifespan: Lifespan | None) -> FastAPI:
@@ -135,6 +154,7 @@ def _new_app(lifespan: Lifespan | None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(documents.router)
     app.include_router(search.router)
+    app.include_router(ask.router)
     return app
 
 

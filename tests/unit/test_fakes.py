@@ -12,7 +12,7 @@ from knowledge_api.providers.errors import (
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
-from knowledge_api.providers.fakes import FakeAnswerModel, FakeEmbedder
+from knowledge_api.providers.fakes import AbstainingAnswerModel, FakeAnswerModel, FakeEmbedder
 from knowledge_api.providers.protocols import (
     AnswerModel,
     AnswerRequest,
@@ -28,6 +28,7 @@ from knowledge_api.providers.protocols import (
 # if a method or property is missing or has the wrong signature.
 _EMBEDDER: Embedder = FakeEmbedder()
 _ANSWER_MODEL: AnswerModel = FakeAnswerModel([])
+_ABSTAINING: AnswerModel = AbstainingAnswerModel()
 
 USAGE = Usage(input_tokens=100, output_tokens=20)
 REQUEST = AnswerRequest(
@@ -301,3 +302,12 @@ def test_error_raised_from_the_sdk_error_shows_it() -> None:
             raise ProviderUnavailableError() from exc
 
     assert SENTINEL in _format(caught.value)
+
+
+def test_the_abstaining_model_never_answers_and_uses_no_tokens() -> None:
+    reply = asyncio.run(AbstainingAnswerModel().answer(REQUEST))
+
+    assert reply.stop_reason is StopReason.END_TURN
+    assert reply.output is not None
+    assert (reply.output.status, reply.output.citations) == ("insufficient_evidence", ())
+    assert (reply.usage.input_tokens, reply.usage.output_tokens) == (0, 0)

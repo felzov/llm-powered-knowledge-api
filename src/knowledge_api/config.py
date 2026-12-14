@@ -12,6 +12,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
+from knowledge_api.domain.ask import K_MAX as ASK_K_MAX
 from knowledge_api.domain.chunking import CHUNK_MAX_CHARS
 
 # The SQLAlchemy dialect and driver every DATABASE_URL must name. Named explicitly rather than left
@@ -54,6 +55,13 @@ class Settings(BaseSettings):
     # One embedding call, waiting included: the most chunks of one upload take some seconds on a
     # CPU (an assumption from the P1 spike, about 0.1 s per chunk), a query a fraction of one.
     embed_timeout_s: float = Field(default=30.0, gt=0)
+
+    # `/ask`: the best passage must score at least this (cosine similarity, 1 for the same
+    # direction) or the answer is `insufficient_evidence` without asking the model. An assumption
+    # until the eval measures it (phase 5, ADR 0003 rule 2).
+    ask_min_score: float = Field(default=0.5, ge=-1.0, le=1.0)
+    # How many passages the model sees when a request does not say (at most 10).
+    ask_top_k: int = Field(default=5, ge=1, le=ASK_K_MAX)
 
     # For this application's own loggers (`knowledge_api.*`).
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

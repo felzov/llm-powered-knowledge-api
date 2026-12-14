@@ -5,6 +5,7 @@ from typing import Annotated, Protocol
 from fastapi import Depends, Request
 
 from knowledge_api.domain.principal import Principal
+from knowledge_api.services.ask import AskService
 from knowledge_api.services.auth import Authenticator
 from knowledge_api.services.documents import DocumentService
 from knowledge_api.services.search import SearchService
@@ -38,6 +39,16 @@ def _search(request: Request) -> SearchService:
     return service
 
 
+def _ask(request: Request) -> AskService:
+    service: AskService = request.app.state.ask
+    return service
+
+
+def _ask_top_k(request: Request) -> int:
+    k: int = request.app.state.ask_top_k
+    return k
+
+
 def _max_document_bytes(request: Request) -> int:
     cap: int = request.app.state.max_document_bytes
     return cap
@@ -47,4 +58,6 @@ AppReadiness = Annotated[ReadinessProbe, Depends(_readiness)]
 MaxDocumentBytes = Annotated[int, Depends(_max_document_bytes)]
 AppDocuments = Annotated[DocumentService, Depends(_documents)]
 AppSearch = Annotated[SearchService, Depends(_search)]
+AppAsk = Annotated[AskService, Depends(_ask)]
+AskTopK = Annotated[int, Depends(_ask_top_k)]
 CurrentPrincipal = Annotated[Principal, Depends(_principal)]
