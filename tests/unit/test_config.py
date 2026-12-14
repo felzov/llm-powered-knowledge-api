@@ -139,3 +139,24 @@ def test_the_embedder_is_chosen_from_the_environment(monkeypatch: pytest.MonkeyP
     loaded = settings()
 
     assert (loaded.embedder, loaded.model_cache_dir) == ("local", Path("/models"))
+
+
+def test_ask_defaults_are_the_planned_assumptions() -> None:
+    loaded = settings()
+
+    # P4-D3 and P4-D4: assumptions until the eval measures them (phase 5).
+    assert (loaded.ask_min_score, loaded.ask_top_k) == (0.5, 5)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("ask_min_score", 1.01),
+        ("ask_min_score", -1.01),
+        ("ask_top_k", 0),
+        ("ask_top_k", 11),
+    ],
+)
+def test_ask_settings_outside_their_range_are_refused(field: str, value: float) -> None:
+    with pytest.raises(ValidationError):
+        settings(**{field: value})

@@ -3,6 +3,7 @@
 Every test writes inside a transaction that is rolled back.
 """
 
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any
@@ -13,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from knowledge_api.config import Settings
 from knowledge_api.data.documents import delete_readable_document
-from knowledge_api.data.retrieval import retrieve_visible_chunks
+from knowledge_api.data.retrieval import retrieve_visible_chunks, retrieve_visible_passages
 from knowledge_api.domain.principal import Principal
 from knowledge_api.domain.retrieval import RetrievedChunk
 from tests.integration.test_chunk_schema import MODEL, embed, make_chunk
@@ -83,8 +84,16 @@ def ids(found: list[RetrievedChunk]) -> list[UUID]:
     return [chunk.chunk_id for chunk in found]
 
 
+async def find_passage_chunks(
+    connection: AsyncConnection, principal: Principal, *, k: int
+) -> list[RetrievedChunk]:
+    passages = await retrieve_visible_passages(connection, principal, QUERY, MODEL, k)
+    return [passage.chunk for passage in passages]
+
+
+@pytest.mark.parametrize("finder", [find, find_passage_chunks], ids=["chunks", "passages"])
 def test_a_forbidden_nearest_chunk_is_not_returned_and_takes_no_place(
-    db_settings_for: Callable[..., Settings],
+    db_settings_for: Callable[..., Settings], finder: Callable[..., Any]
 ) -> None:
     # The leak test. More forbidden chunks than k, all exact matches: a query that limited first
     # and filtered afterwards would come back empty, not only a query that forgot to filter.
@@ -100,7 +109,7 @@ def test_a_forbidden_nearest_chunk_is_not_returned_and_takes_no_place(
         _, visible = await store(
             connection, acme, [0.1, 1.0], [0.5, 1.0], [0.3, 1.0], [0.0, 1.0], [0.0, -1.0]
         )
-        found = ids(await find(connection, caller(acme), k=k))
+        found = ids(await finder(connection, caller(acme), k=k))
         return found, [visible[1], visible[2], visible[0]], [*hidden, *foreign, *unshared]
 
     found, nearest_visible, forbidden = run_in_rolled_back_transaction(db_settings_for(), body)
@@ -288,3 +297,77 @@ def test_a_deleted_document_is_not_found(db_settings_for: Callable[..., Settings
 
     assert before == [gone, kept]
     assert after == [kept]
+
+
+def test_passages_are_the_same_chunks_with_their_stored_text(
+    db_settings_for: Callable[..., Settings],
+) -> None:
+    texts = ["First section text.", "Second, longer section text.", "Third."]
+
+    async def body(connection: AsyncConnection) -> tuple[list[Any], list[Any]]:
+        acme = await make_tenant(connection, "acme")
+        document_id = await make_document(connection, acme)
+        await insert(
+            connection,
+            "document_groups",
+            tenant_id=acme.id,
+            document_id=document_id,
+            group_id=acme.group_id,
+        )
+        for ordinal, (text, vector) in enumerate(
+            zip(texts, [[0.0, 1.0], [1.0, 0.0], [1.0, 1.0]], strict=True)
+        ):
+            chunk_id = await make_chunk(
+                connection, acme, document_id, ordinal=ordinal, text=text, char_end=len(text)
+            )
+            await embed(connection, chunk_id, vector)
+        chunks = await find(connection, caller(acme))
+        passages = await retrieve_visible_passages(connection, caller(acme), QUERY, MODEL, 5)
+        return chunks, passages
+
+    chunks, passages = run_in_rolled_back_transaction(db_settings_for(), body)
+
+    assert [passage.chunk for passage in passages] == chunks
+    assert [passage.text for passage in passages] == [texts[1], texts[2], texts[0]]
+
+
+def test_a_caller_in_no_group_gets_no_passages(db_settings_for: Callable[..., Settings]) -> None:
+    async def body(connection: AsyncConnection) -> list[Any]:
+        acme = await make_tenant(connection, "acme")
+        await store(connection, acme, QUERY)
+        nobody = replace(caller(acme), group_ids=frozenset())
+        return await retrieve_visible_passages(connection, nobody, QUERY, MODEL, 5)
+
+    assert run_in_rolled_back_transaction(db_settings_for(), body) == []
+
+
+def test_chunk_text_never_reaches_the_log_at_debug(
+    db_settings_for: Callable[..., Settings], caplog: pytest.LogCaptureFixture
+) -> None:
+    # The statement now returns chunk text, and SQLAlchemy logs every result row at DEBUG. The
+    # engine's filter (`data/engine.py`) must drop those records whatever level is set.
+    canary = "CANARY-chunk-text-6d0b"
+
+    async def body(connection: AsyncConnection) -> list[Any]:
+        acme = await make_tenant(connection, "acme")
+        document_id = await make_document(connection, acme)
+        await insert(
+            connection,
+            "document_groups",
+            tenant_id=acme.id,
+            document_id=document_id,
+            group_id=acme.group_id,
+        )
+        chunk_id = await make_chunk(
+            connection, acme, document_id, text=canary, char_end=len(canary)
+        )
+        await embed(connection, chunk_id, QUERY)
+        return await retrieve_visible_passages(connection, caller(acme), QUERY, MODEL, 5)
+
+    with caplog.at_level(logging.DEBUG, logger="sqlalchemy.engine"):
+        passages = run_in_rolled_back_transaction(db_settings_for(), body)
+
+    assert [passage.text for passage in passages] == [canary]
+    # Statements are logged at INFO: the capture is working, and the rows are what is missing.
+    assert any("chunk_embeddings" in record.getMessage() for record in caplog.records)
+    assert not any(canary in record.getMessage() for record in caplog.records)

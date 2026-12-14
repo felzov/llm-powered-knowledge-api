@@ -7,20 +7,21 @@ only from documents the caller is allowed to read, with citations the server has
 the retrieved text, or abstains when the documents do not contain the answer. Retrieval and answer
 quality are measured against a versioned golden set.
 
-> **Status: phase 3 of 8 (chunking, embeddings, access-filtered retrieval) is in progress. So far
-> the API authenticates API keys; stores, lists, describes and deletes documents (`/documents`),
-> chunking and embedding each upload; and searches the documents a caller may read (`/search`),
-> next to `/health`, `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`,
+> **Status: phase 4 of 8 (grounded answers) is in progress. So far the API authenticates API
+> keys; stores, lists, describes and deletes documents (`/documents`), chunking and embedding
+> each upload; searches the documents a caller may read (`/search`); and takes questions
+> (`/ask`), next to `/health`, `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`,
 > `/openapi.json`). Embedding uses a fake model unless the local one is switched on (below), so
-> by default search results are not ranked by meaning. Documents cannot be asked about yet.** A portfolio project, not a
+> by default search results are not ranked by meaning. `/ask` runs the whole pipeline but its
+> model is a fake that always abstains: no real model is called until budgets exist.** A portfolio project, not a
 > production service. The goal is explicit, tested behaviour on the risky paths (access control
 > before retrieval, prompt injection from documents, citation correctness, provider failures,
 > cost limits), not feature breadth. It will not claim that hallucinations or prompt injection
 > are eliminated.
 
 **Stack:** Python 3.12+, Pydantic v2, SQLAlchemy 2 (async, asyncpg), PostgreSQL with pgvector,
-FastAPI, Alembic, Docker Compose, pytest, Ruff, mypy, uv, GitHub Actions. A local embedding model
-and the Anthropic SDK arrive in the phases that need them. Why these, and what a spike measured
+FastAPI, Alembic, Docker Compose, pytest, Ruff, mypy, uv, GitHub Actions, a local embedding model
+(fastembed, `bge-small-en-v1.5`) and the Anthropic SDK (`anthropic` 2.20.0). Why these, and what a spike measured
 before choosing: [ADR 0001](docs/adr/0001-retrieval-storage-providers-chunking.md). Who may read
 what, how API keys are stored and why errors never quote the request:
 [ADR 0002](docs/adr/0002-access-control-and-api-keys.md).
@@ -174,6 +175,67 @@ Limits today: unless the local model is switched on (`make run` uses a fake one 
 the order of the results means nothing; documents uploaded before the chunk tables existed
 (migration `0002`) are not searchable until deleted and uploaded again; and the query is never
 logged, so a poor result cannot be traced to its query from the logs.
+
+## Asking a question
+
+```bash
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"question": "How do I restart the worker?", "k": 5}'
+# 200 {"status": "abstained", "reason": "insufficient_evidence"}
+# or, once a real model answers:
+# 200 {"status": "answered", "text": "Stop the worker, then start it again.",
+#      "citations": [{"chunk_id": "...", "quote": "Stop the worker, then start it again",
+#        "source": {"document_id": "...", "document_version": 1,
+#          "heading_path": ["Runbook", "Restart"], "char_start": 120, "char_end": 410}}]}
+```
+
+**Today the app's model is a fake that always abstains** (`fake-abstaining-model-v1`): the
+question is embedded, the passages you may read are retrieved and the threshold applied, but a
+real model is wired in only with cost budgets (phase 6). The pipeline behind it is tested with
+scripted models; answer quality will be measured by the eval (phase 5), not by these tests.
+
+The real adapter exists (`providers/anthropic_model.py`: `claude-opus-5-5`, effort `low`,
+`max_tokens` 2000, one attempt, 30 s deadline) and is tested against a mock transport. One real
+call goes through it with `make ask-smoke` (about 0.02 USD; credentials from `ant auth login` or
+`ANTHROPIC_API_KEY`, never from `.env`): a plumbing check on one easy question, not a quality
+measure. The recorded run (`docs/measurements/ask-smoke.txt`, 2026-12-14): 5.4 s, 0.0095 USD,
+3 of 3 citations verified.
+
+How an answer is decided ([ADR 0003](docs/adr/0003-answer-contract.md)):
+
+- Only passages you may read are retrieved, and the model sees nothing else. If none is close
+  enough (best score below `ASK_MIN_SCORE`, default 0.5, an assumption until measured), the
+  answer is `insufficient_evidence` without asking the model.
+- A citation is returned only if the server finds its quote, word for word, in a passage it sent
+  in this request. With none left, the answer is `no_verified_citation`. Each `source` points at
+  the whole passage (headings and character range in the stored text), not at the quote.
+- **The answer's text is escaped Markdown**: `\\`, `[`, `]`, `<`, `>` and `&` carry a backslash,
+  so no link or image forms when it is rendered. A client that shows it as plain text shows the
+  backslashes. A bare address (`https://…`) survives only if a cited passage holds it; any other
+  becomes `[link removed]`.
+
+`question` is 1 to 1000 characters and not blank; `k`, how many passages the model sees, is a
+whole number from 1 to 10 (default `ASK_TOP_K`, 5). Body rules are as for search.
+
+| Answer | When |
+|---|---|
+| 200 `answered` | text plus at least one verified citation |
+| 200 `abstained` | `insufficient_evidence` (nothing close enough, or the model says the passages do not answer it), `no_verified_citation`, `refused`, `truncated` (output token cap), `invalid_model_output` |
+| 401 `unauthorized` | as for search; the body is not read before the key is checked |
+| 413 `payload_too_large` | a body over 16 KiB |
+| 422 `invalid_request` | no or blank `question`, a longer one, `k` out of range or not a JSON integer (`null` too), or any other field |
+| 503 `provider_unavailable` | the embedder or the model failed |
+| 504 `provider_timeout` | the embedder or the model did not answer in time |
+
+Every valid question that gets an answer, an abstention or a 503 / 504 is recorded in
+`query_log` with ids, the outcome, counts, the prompt version, the model and tokens, never the
+question, the passages or the answer. A refused request (401, 413, 422), a database failure
+before the answer and a cancelled request write no row. If the write itself fails it is logged
+and the answer is still returned. Limits: a correct quote can stand next to a claim it
+does not support (the server checks quotes, not claims); text in a document can still steer
+what the answer says about that caller's own documents (contained, not prevented).
 
 ## Embedding with the local model
 

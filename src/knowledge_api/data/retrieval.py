@@ -2,6 +2,11 @@
 
 Who may read what is decided inside the statement: the rows are filtered before they are ordered
 and limited, so a forbidden chunk is neither returned nor takes the place of a readable one.
+
+There is one statement and two ways to read its result: `retrieve_visible_chunks` (references,
+for `/search`, which never returns text) and `retrieve_visible_passages` (the same chunks with
+their text, for building an answer's prompt). Both go through `_nearest`, so they cannot apply
+different rules.
 """
 
 from collections.abc import Sequence
@@ -14,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from knowledge_api.data.vectors import vector_literal, vector_parameter
 from knowledge_api.data.visibility import GROUP_IDS, READABLE, caller_parameters
 from knowledge_api.domain.principal import Principal
-from knowledge_api.domain.retrieval import RetrievedChunk
+from knowledge_api.domain.retrieval import RetrievedChunk, RetrievedPassage
 
 _DISTANCE: Final = f"e.embedding <=> {vector_parameter('query')}"
 # `<=>` is cosine distance: 0 for the same direction, 2 for opposite. It is an error between
@@ -24,7 +29,7 @@ _DISTANCE: Final = f"e.embedding <=> {vector_parameter('query')}"
 # every call.
 _SELECT_NEAREST: Final = text(
     "SELECT c.id, c.document_id, c.document_version, d.title, c.heading_path, c.char_start, "
-    f"c.char_end, 1 - ({_DISTANCE}) AS score "
+    f"c.char_end, c.text, 1 - ({_DISTANCE}) AS score "
     "FROM chunk_embeddings e "
     "JOIN chunks c ON c.id = e.chunk_id "
     "JOIN documents d ON d.tenant_id = c.tenant_id AND d.id = c.document_id "
@@ -47,6 +52,28 @@ async def retrieve_visible_chunks(
     `query_vector` are compared: a query of the wrong size finds nothing, so the caller of this
     function checks its size against the embedder's.
     """
+    passages = await _nearest(connection, principal, query_vector, model_id, k)
+    return [passage.chunk for passage in passages]
+
+
+async def retrieve_visible_passages(
+    connection: AsyncConnection,
+    principal: Principal,
+    query_vector: Sequence[float],
+    model_id: str,
+    k: int,
+) -> list[RetrievedPassage]:
+    """The same chunks as `retrieve_visible_chunks`, each with its text."""
+    return await _nearest(connection, principal, query_vector, model_id, k)
+
+
+async def _nearest(
+    connection: AsyncConnection,
+    principal: Principal,
+    query_vector: Sequence[float],
+    model_id: str,
+    k: int,
+) -> list[RetrievedPassage]:
     if k < 1:
         raise ValueError("k must be at least 1")
     query = vector_literal(query_vector)
@@ -64,15 +91,18 @@ async def retrieve_visible_chunks(
         },
     )
     return [
-        RetrievedChunk(
-            chunk_id=UUID(str(row.id)),
-            document_id=UUID(str(row.document_id)),
-            document_version=row.document_version,
-            title=row.title,
-            heading_path=tuple(row.heading_path),
-            char_start=row.char_start,
-            char_end=row.char_end,
-            score=row.score,
+        RetrievedPassage(
+            chunk=RetrievedChunk(
+                chunk_id=UUID(str(row.id)),
+                document_id=UUID(str(row.document_id)),
+                document_version=row.document_version,
+                title=row.title,
+                heading_path=tuple(row.heading_path),
+                char_start=row.char_start,
+                char_end=row.char_end,
+                score=row.score,
+            ),
+            text=row.text,
         )
         for row in result
     ]

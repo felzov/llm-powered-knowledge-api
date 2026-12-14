@@ -1,13 +1,14 @@
 # Architecture
 
-> **Target design.** Phase 3 of 8 is built: of everything below, only the contracts exist
-> (answer and error shapes, the citation verifier, the provider Protocols with their fakes, the
-> golden-set schema), plus the app skeleton (error handlers, the request log, `/health` and
-> `/ready`), the tables for tenants, groups, keys and documents, and for chunks and their
-> vectors (`chunks`, `chunk_embeddings`), API-key authentication, uploading, listing, reading and
-> deleting documents (`/documents`), chunking and embedding each upload (with a fake embedder by
-> default, or the local model), and searching what the caller may read (`/search`). Nothing is
-> answered yet.
+> **Target design.** Phases 1 to 3 are built and phase 4 is in progress: of everything below, only
+> these exist: the contracts (answer and error shapes, the citation verifier, the provider Protocols
+> with their fakes, the golden-set schema), plus the app skeleton (error handlers, the request log,
+> `/health` and `/ready`), the tables for tenants, groups, keys and documents, and for chunks and
+> their vectors (`chunks`, `chunk_embeddings`), API-key authentication, uploading, listing, reading
+> and deleting documents (`/documents`), chunking and embedding each upload (with a fake embedder by
+> default, or the local model), searching what the caller may read (`/search`), and asking (`/ask`:
+> retrieval, threshold, prompt, verification, link escaping and `query_log`, with a model that
+> always abstains until budgets exist in phase 6).
 > The "Built in" column says which phase builds each part. Vector storage,
 > the embedding source and chunking are decided in
 > [ADR 0001](adr/0001-retrieval-storage-providers-chunking.md): PostgreSQL with pgvector and an
@@ -41,7 +42,14 @@ flowchart LR
 
 ## Asking a question
 
-Every numbered step is a point where the request can stop. None of them is built yet.
+Every numbered step is a point where the request can stop. Steps 1 and 3 to 6 are built
+(`services/ask.py`, `api/ask.py`); the app's model is a fake that always abstains, so step 5
+never answers there yet, and steps 2 and 7 (budgets) come in phase 6. A valid question writes
+one `query_log` row once its outcome is decided, a 503 / 504 included (ids, outcome, counts,
+prompt version, model, tokens; no text); a refused request, a database failure before the answer
+and a cancelled request write none, and a failed write is logged and the answer still returned.
+The answer's text has
+its Markdown escaped and bare addresses checked against the cited passages (ADR 0003, rule 8).
 
 ```mermaid
 sequenceDiagram
@@ -72,7 +80,7 @@ sequenceDiagram
 | 3 | Embedding model slow or failing | 504 `provider_timeout` / 503 `provider_unavailable` (as `/search` already answers) | Phase 3 (deadline `EMBED_TIMEOUT_S`); retries and budget phase 6 |
 | 3 | A document the caller may not read | Never retrieved: the filter is in the SQL query, not applied after it | Phase 3 |
 | 4 | Nothing close enough | 200 abstained `insufficient_evidence`, no model call | Phase 4 |
-| 5 | Model slow, rate-limited or down | Bounded retries within one deadline, then 504 / 503 | Phase 6 |
+| 5 | Model slow, rate-limited or down | One attempt within a 30 s deadline, then 504 / 503 | Phase 4 (adapter, used only by `make ask-smoke`); bounded retries phase 6 |
 | 5 | Model refuses, or hits the token cap | 200 abstained `refused` / `truncated` | Phase 4 |
 | 5 | Reply does not match the schema | 200 abstained `invalid_model_output` | Phase 4 |
 | 5 | Model says the sources do not answer it | 200 abstained `insufficient_evidence` | Phase 4 |
@@ -146,7 +154,8 @@ PostgreSQL refuses to compare vectors of different sizes, so without that condit
 would fail every search that reaches it. The cost is that such a chunk is never found and nothing
 reports it: the check at upload is what keeps wrong vectors out of the table.
 
-`/search` (`services/search.py`) is its one caller so far. It embeds the query before taking a
+`/search` (`services/search.py`) and `/ask` (`services/ask.py`, through
+`retrieve_visible_passages`, the same statement with the chunk text) are its callers. It embeds the query before taking a
 connection, and checks the vector first: one of another size than the embedder's would match
 nothing, and the search would answer 200 with no results while the embedder is broken, so it is
 answered 503 and logged instead. A caller in no group gets no results without an embedding or a

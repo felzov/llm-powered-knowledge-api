@@ -19,7 +19,13 @@ from collections import deque
 from collections.abc import Iterable, Sequence
 
 from knowledge_api.providers.errors import ProviderError
-from knowledge_api.providers.protocols import AnswerRequest, ModelReply
+from knowledge_api.providers.protocols import (
+    AnswerRequest,
+    ModelOutput,
+    ModelReply,
+    StopReason,
+    Usage,
+)
 
 
 class FakeEmbedder:
@@ -109,3 +115,20 @@ class FakeAnswerModel:
         if isinstance(step, ProviderError):
             raise step
         return step
+
+
+class AbstainingAnswerModel:
+    """What the app answers with until a real model is wired in with budgets (PLAN P4-D5, P6).
+
+    Every question gets `insufficient_evidence`, with no tokens used: `/ask` runs end to end
+    (retrieval, threshold, the log row) without a paid call, and never claims an answer.
+    """
+
+    model_id = "fake-abstaining-model-v1"
+
+    async def answer(self, request: AnswerRequest) -> ModelReply:
+        return ModelReply(
+            stop_reason=StopReason.END_TURN,
+            usage=Usage(input_tokens=0, output_tokens=0),
+            output=ModelOutput(status="insufficient_evidence", answer="", citations=()),
+        )

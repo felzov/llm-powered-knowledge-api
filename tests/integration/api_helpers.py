@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from knowledge_api.config import Settings
 from knowledge_api.main import Limits, create_app
 from knowledge_api.providers.fakes import FakeEmbedder
-from knowledge_api.providers.protocols import Embedder
+from knowledge_api.providers.protocols import AnswerModel, Embedder
 from knowledge_api.services.readiness import DatabaseReadiness
 from tests.integration.conftest import run_with_engine
 from tests.migration_helpers import migrate
@@ -31,11 +31,13 @@ def run_api[T](
     *,
     fresh: bool = True,
     embedder: Embedder | None = None,
+    answer_model: AnswerModel | None = None,
 ) -> T:
     """Run `scenario` with a client for the real app on `engine`.
 
     Migrates down and up first, unless `fresh` is false: then the rows of an earlier step of
-    the same test are kept. The app embeds with `embedder`, a new `FakeEmbedder` by default.
+    the same test are kept. The app embeds with `embedder`, a new `FakeEmbedder` by default, and
+    answers with `answer_model`, the app's own abstaining fake by default.
     """
 
     async def body(engine: AsyncEngine) -> T:
@@ -47,6 +49,7 @@ def run_api[T](
             engine=engine,
             embedder=embedder if embedder is not None else FakeEmbedder(),
             limits=Limits.of(settings),
+            answer_model=answer_model,
         )
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
