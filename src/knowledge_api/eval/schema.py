@@ -20,12 +20,13 @@ What each category promises:
   decided with the harness (phase 5), so only the sources are required here.
 """
 
-import json
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
+
+from knowledge_api.eval.jsonl import describe, parse_line
 
 # Lowercase words joined by single hyphens, e.g. `ans-retry-backoff`, `banking`.
 _SLUG = r"^[a-z0-9]+(-[a-z0-9]+)*$"
@@ -126,59 +127,23 @@ class GoldenSetError(ValueError):
     """The file is not a valid golden set. The message names the line and the problem."""
 
 
-class _RepeatedKeyError(Exception):
-    pass
-
-
-def _object_without_repeated_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    # `json.loads` keeps the last of two equal keys without a word, so a line with two
-    # `category` keys would load as whichever came last.
-    obj: dict[str, object] = {}
-    for key, value in pairs:
-        if key in obj:
-            raise _RepeatedKeyError
-        obj[key] = value
-    return obj
-
-
-def _parse_line(line: str, line_no: int) -> object:
-    if not line.strip():
-        raise GoldenSetError(f"line {line_no}: blank line")
-    try:
-        return json.loads(line, object_pairs_hook=_object_without_repeated_keys)
-    except json.JSONDecodeError as exc:
-        raise GoldenSetError(
-            f"line {line_no}, column {exc.colno}: not valid JSON ({exc.msg})"
-        ) from None
-    except _RepeatedKeyError:
-        raise GoldenSetError(f"line {line_no}: a key appears twice in one object") from None
-
-
-def _describe(exc: ValidationError) -> str:
-    # Field location and message only, never `input`: the message must not carry case text.
-    return "; ".join(
-        f"{'.'.join(str(part) for part in error['loc']) or 'case'}: {error['msg']}"
-        for error in exc.errors()
-    )
-
-
 def parse_golden_set(text: str) -> GoldenSet:
     """Parse and validate the contents of a golden-set file."""
     lines = text.splitlines()
     if not lines:
         raise GoldenSetError("empty file")
     try:
-        header = _Header.model_validate(_parse_line(lines[0], 1))
+        header = _Header.model_validate(parse_line(lines[0], 1, GoldenSetError))
     except ValidationError as exc:
-        raise GoldenSetError(f"line 1 (header): {_describe(exc)}") from None
+        raise GoldenSetError(f"line 1 (header): {describe(exc, 'case')}") from None
 
     cases: list[GoldenCase] = []
     first_line_of: dict[str, int] = {}
     for line_no, line in enumerate(lines[1:], start=2):
         try:
-            golden_case = GoldenCase.model_validate(_parse_line(line, line_no))
+            golden_case = GoldenCase.model_validate(parse_line(line, line_no, GoldenSetError))
         except ValidationError as exc:
-            raise GoldenSetError(f"line {line_no}: {_describe(exc)}") from None
+            raise GoldenSetError(f"line {line_no}: {describe(exc, 'case')}") from None
         # Checked here as well as in `GoldenSet`, so the message can name both lines.
         if golden_case.id in first_line_of:
             raise GoldenSetError(
@@ -191,7 +156,7 @@ def parse_golden_set(text: str) -> GoldenSet:
     try:
         return GoldenSet(dataset_version=header.dataset_version, cases=tuple(cases))
     except ValidationError as exc:
-        raise GoldenSetError(_describe(exc)) from None
+        raise GoldenSetError(describe(exc, "case")) from None
 
 
 def load_golden_set(path: Path) -> GoldenSet:
