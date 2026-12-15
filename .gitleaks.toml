@@ -1,0 +1,19 @@
+# The default rules, plus two narrow exceptions for the eval corpus. The copied documents must
+# stay byte for byte as committed in their repositories (their sha256 is checked), so they
+# cannot carry `gitleaks:allow` comments; JSON has no comments either.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Eval corpus: commit ids pinned per repository (a repository name containing 'api' looks like a key name)"
+paths = ['''^eval/corpus/sources\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"[a-z0-9-]+": "[0-9a-f]{40}",?$''']
+condition = "AND"
+
+[[allowlists]]
+description = "Eval corpus: an example Idempotency-Key header (a UUID) in a copied API document"
+paths = ['''^eval/corpus/''']
+regexTarget = "line"
+regexes = ['''Idempotency-Key: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}''']
+condition = "AND"

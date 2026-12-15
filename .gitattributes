@@ -1,0 +1,2 @@
+# The eval corpus is checked byte for byte against its sha256: no line-ending conversion.
+eval/corpus/** -text
