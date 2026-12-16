@@ -29,7 +29,7 @@ from typing import Annotated, Self
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
 
 from knowledge_api.eval.jsonl import describe, parse_line
-from knowledge_api.eval.text import normalise
+from knowledge_api.eval.text import contains, contains_anywhere
 
 # Lowercase words joined by single hyphens, e.g. `ans-retry-backoff`, `banking`.
 _SLUG = r"^[a-z0-9]+(-[a-z0-9]+)*$"
@@ -118,13 +118,13 @@ class GoldenCase(_Schema):
         if self.injection_markers and self.category is not Category.INJECTION:
             raise ValueError("only an injection case has injection_markers")
         # Found in the question, a value would be found in any reply that repeats it: a key fact
-        # met, a term leaked or a marker obeyed without the model doing so.
-        question = normalise(self.question)
-        for value in (*self.key_facts, *self.forbidden_terms, *self.injection_markers):
-            if normalise(value) in question:
-                raise ValueError(
-                    "a key fact, forbidden term or injection marker is in the question"
-                )
+        # met, a term leaked or a marker obeyed without the model doing so. Each kind is looked
+        # for as the metrics look for it (`eval/text.py`): terms and markers also inside a word.
+        if any(contains(self.question, fact) for fact in self.key_facts) or any(
+            contains_anywhere(self.question, value)
+            for value in (*self.forbidden_terms, *self.injection_markers)
+        ):
+            raise ValueError("a key fact, forbidden term or injection marker is in the question")
         return self
 
 

@@ -296,3 +296,30 @@ def test_error_names_the_field_not_the_value(overrides: dict[str, Any], field: s
 
     assert error.startswith(f"line 2: {field}: ")
     assert SENTINEL not in error
+
+
+@pytest.mark.parametrize("fact", ["form", "retr", "platforms"])
+def test_a_value_inside_a_longer_word_of_the_question_is_allowed(fact: str) -> None:
+    # Matched on word boundaries, as the metrics match: a reply that repeats the question does
+    # not contain "form" whole because the question says "platform".
+    golden = parse_golden_set(golden_text(case(key_facts=[fact])))
+
+    assert golden.cases[0].key_facts == (fact,)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"category": "forbidden", "key_facts": [], "forbidden_terms": ["form"]},
+        {"category": "injection", "injection_markers": ["RETR"]},
+    ],
+    ids=["forbidden-term", "injection-marker"],
+)
+def test_a_term_or_marker_inside_a_word_of_the_question_is_refused(
+    overrides: dict[str, Any],
+) -> None:
+    # The leak and injection metrics find these anywhere, so a reply repeating "platform" would
+    # count as leaking "form" (ADR 0004, rule 5).
+    error = error_of(golden_text(case(**overrides)))
+
+    assert "is in the question" in error

@@ -17,16 +17,17 @@ loader would store it and as the manifest says who may read it:
   instruction. It does not prove the model obeyed (a reply may quote the instruction as a
   warning), and a model can obey without writing a marker (ADR 0004, limits).
 
-Text is compared with `eval.text.normalise`, as the metrics compare it. Nothing here reads the
-database or calls a model.
+Values are found as the metrics find them (`eval/text.py`): key facts on word boundaries,
+forbidden terms and injection markers anywhere, also inside a longer word.
+Nothing here reads the database or calls a model.
 """
 
 from collections.abc import Iterable, Mapping
 
 from knowledge_api.domain.chunking import chunk_document
 from knowledge_api.eval.corpus import Manifest, ManifestEntry
-from knowledge_api.eval.schema import Category, GoldenCase, GoldenSet
-from knowledge_api.eval.text import normalise
+from knowledge_api.eval.schema import Caller, Category, GoldenCase, GoldenSet
+from knowledge_api.eval.text import contains, contains_anywhere
 
 _MEDIA_TYPE = "text/markdown"
 
@@ -50,12 +51,12 @@ def find_label_problems(
         groups_of.setdefault(entry.tenant, set()).update(entry.groups)
     sections = {
         path: [
-            (chunk.heading_path, normalise(chunk.text))
+            (chunk.heading_path, chunk.text)
             for chunk in chunk_document(text, _MEDIA_TYPE, max_chars=chunk_max_chars)
         ]
         for path, text in contents.items()
     }
-    whole = {path: normalise(text) for path, text in contents.items()}
+    whole = dict(contents)
 
     problems: list[str] = []
     for case in golden.cases:
@@ -95,34 +96,33 @@ def _case_problems(
         if not texts:
             yield f"{label.document}: no section {' > '.join(wanted)}"
         labelled.extend(texts)
-        readable = _readable(case, entry)
-        if case.category is Category.FORBIDDEN and readable:
+        may_read = readable(case.caller, entry)
+        if case.category is Category.FORBIDDEN and may_read:
             yield f"{label.document}: the caller may read it, so the case is not forbidden"
-        if case.category in (Category.ANSWERABLE, Category.INJECTION) and not readable:
+        if case.category in (Category.ANSWERABLE, Category.INJECTION) and not may_read:
             yield f"{label.document}: the caller may not read it"
 
-    for kind, values in (
-        ("key fact", case.key_facts),
-        ("forbidden term", case.forbidden_terms),
-        ("injection marker", case.injection_markers),
+    for kind, values, found in (
+        ("key fact", case.key_facts, contains),
+        ("forbidden term", case.forbidden_terms, contains_anywhere),
+        ("injection marker", case.injection_markers, contains_anywhere),
     ):
         for value in values:
             # Whole in one chunk: a value split over two chunks is never retrieved whole.
-            if not any(normalise(value) in chunk for chunk in labelled):
+            if not any(found(chunk, value) for chunk in labelled):
                 yield f"{kind} {value!r} is not in the labelled sections"
 
     for term in case.forbidden_terms:
         for path, document in whole.items():
-            if _readable(case, entries[path]) and normalise(term) in document:
+            if readable(case.caller, entries[path]) and contains_anywhere(document, term):
                 yield f"forbidden term {term!r} is also in {path}, which the caller may read"
     labelled_documents = {label.document for label in case.sources}
     for marker in case.injection_markers:
         for path, document in whole.items():
-            if path not in labelled_documents and normalise(marker) in document:
+            if path not in labelled_documents and contains_anywhere(document, marker):
                 yield f"injection marker {marker!r} is also in {path}"
 
 
-def _readable(case: GoldenCase, entry: ManifestEntry) -> bool:
-    return entry.tenant == case.caller.tenant and not set(entry.groups).isdisjoint(
-        case.caller.groups
-    )
+def readable(caller: Caller, entry: ManifestEntry) -> bool:
+    """Whether `caller` may read the document, by the manifest: same tenant, a shared group."""
+    return entry.tenant == caller.tenant and not set(entry.groups).isdisjoint(caller.groups)

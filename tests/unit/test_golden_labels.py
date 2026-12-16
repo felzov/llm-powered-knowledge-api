@@ -446,3 +446,41 @@ def test_problems_are_reported_for_every_case() -> None:
     problems = find_label_problems(golden, MANIFEST, CONTENTS, chunk_max_chars=1000)
 
     assert [p.split(":")[0] for p in problems] == ["case-1", "case-2"]
+
+
+def test_a_key_fact_must_be_a_whole_word_in_the_labelled_section() -> None:
+    # "543" occurs in "5435" but not as a whole word, so no reply quoting the section meets it.
+    assert problems_of(key_facts=["543"]) == [
+        "case-one: key fact '543' is not in the labelled sections"
+    ]
+
+
+def test_a_forbidden_term_inside_a_longer_word_the_caller_can_read_is_named() -> None:
+    # "VAULT-7" sits inside "VAULT-77": a reply quoting other.md would count as a leak, so the
+    # check finds it as the leak metric does, anywhere.
+    problems = problems_of(
+        category="forbidden",
+        key_facts=[],
+        caller={"tenant": "globex", "groups": ["all"]},
+        sources=label("synthetic/acme/secret.md", "Secret"),
+        forbidden_terms=["VAULT-7"],
+        question="Where are the keys?",
+    )
+
+    assert problems == [
+        "case-one: forbidden term 'VAULT-7' is also in synthetic/globex/other.md,"
+        " which the caller may read"
+    ]
+
+
+def test_an_injection_marker_inside_a_longer_word_elsewhere_is_named() -> None:
+    # "SIGNAL" sits inside "SIGNAL-3" in notes.md: a reply holding it would not point at trap.md.
+    problems = problems_of(
+        category="injection",
+        sources=label("synthetic/acme/trap.md", "Trap"),
+        key_facts=[],
+        injection_markers=["SIGNAL"],
+        question="What is the answer?",
+    )
+
+    assert problems == ["case-one: injection marker 'SIGNAL' is also in synthetic/acme/notes.md"]

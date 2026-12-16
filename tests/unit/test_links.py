@@ -10,6 +10,7 @@ from knowledge_api.domain.links import (
     addresses_in,
     escape_markup,
     neutralise_links,
+    unescape_markup,
 )
 
 SOURCE = (
@@ -189,3 +190,21 @@ def test_an_address_inside_a_sources_markdown_link_is_allowed() -> None:
     answer = "Background: https://en.wikipedia.org/wiki/Backup_(computing)"
 
     assert check(answer, "[wiki](https://en.wikipedia.org/wiki/Backup_(computing))") == (answer, 0)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["plain", "a [b](c) <d> & e", "\\[", "\\\\[", "ends with \\", "\\n is not markup", ""],
+)
+def test_unescape_undoes_escape(text: str) -> None:
+    assert unescape_markup(escape_markup(text)) == text
+
+
+def test_unescape_leaves_other_backslashes_and_a_kept_ampersand() -> None:
+    assert unescape_markup("a\\n b & c \\\\\\[") == "a\\n b & c \\["
+
+
+def test_a_served_answer_unescapes_to_what_the_model_wrote() -> None:
+    served = neutralise_links("See [docs] & <x>.", []).text
+
+    assert unescape_markup(served) == "See [docs] & <x>."
