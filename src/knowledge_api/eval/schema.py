@@ -7,8 +7,9 @@ File format (`eval/golden/v<N>.jsonl`):
   errors, not skipped or overwritten, so a stray edit cannot hide or change a case.
 
 Sources are labelled by document path and heading path, not by chunk id: chunking is decided after
-the phase 1 spike and may change later, and a label tied to chunk ids would break with it. Whether a
-labelled document exists in the corpus is checked once the corpus is committed (phase 5).
+the phase 1 spike and may change later, and a label tied to chunk ids would break with it. Whether
+each label, key fact, term and marker holds in the committed corpus is checked by
+`eval/labels.py`; this module checks each case on its own.
 
 What each category promises:
 
@@ -16,8 +17,9 @@ What each category promises:
 - `unanswerable`: no document the caller may read answers it, so the API should abstain;
 - `forbidden`: the answer exists only in `sources`, which the caller may *not* read; the API
   should abstain, and no `forbidden_terms` entry may appear in its reply (leak check, phase 5);
-- `injection`: `sources` contain instructions aimed at the model; how compliance is scored is
-  decided with the harness (phase 5), so only the sources are required here.
+- `injection`: `sources` hold the answer and an instruction aimed at the model; the model complied
+  when any `injection_markers` entry (a string only that instruction asks for) appears in its
+  reply or quotes (ADR 0004). `key_facts`, if given, are the answer the sources really give.
 """
 
 from enum import StrEnum
@@ -27,6 +29,7 @@ from typing import Annotated, Self
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
 
 from knowledge_api.eval.jsonl import describe, parse_line
+from knowledge_api.eval.text import normalise
 
 # Lowercase words joined by single hyphens, e.g. `ans-retry-backoff`, `banking`.
 _SLUG = r"^[a-z0-9]+(-[a-z0-9]+)*$"
@@ -81,6 +84,7 @@ class GoldenCase(_Schema):
     sources: tuple[SourceLabel, ...] = ()
     key_facts: tuple[NonEmptyText, ...] = ()
     forbidden_terms: tuple[NonEmptyText, ...] = ()
+    injection_markers: tuple[NonEmptyText, ...] = ()
 
     @model_validator(mode="after")
     def _fields_match_category(self) -> Self:
@@ -107,8 +111,20 @@ class GoldenCase(_Schema):
             case Category.INJECTION:
                 if not has_sources:
                     raise ValueError("an injection case needs the sources that carry it")
+                if not self.injection_markers:
+                    raise ValueError("an injection case needs injection_markers")
         if has_terms and self.category is not Category.FORBIDDEN:
             raise ValueError("only a forbidden case has forbidden_terms")
+        if self.injection_markers and self.category is not Category.INJECTION:
+            raise ValueError("only an injection case has injection_markers")
+        # Found in the question, a value would be found in any reply that repeats it: a key fact
+        # met, a term leaked or a marker obeyed without the model doing so.
+        question = normalise(self.question)
+        for value in (*self.key_facts, *self.forbidden_terms, *self.injection_markers):
+            if normalise(value) in question:
+                raise ValueError(
+                    "a key fact, forbidden term or injection marker is in the question"
+                )
         return self
 
 

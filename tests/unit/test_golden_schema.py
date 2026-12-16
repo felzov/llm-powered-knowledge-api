@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -52,12 +53,14 @@ def test_committed_golden_set_is_valid() -> None:
     golden = load_golden_set(GOLDEN_V1)
 
     assert golden.dataset_version == 1
-    # At least one case per category that phase 1 needs; phase 5 adds more, injection included.
-    assert {c.category for c in golden.cases} >= {
-        Category.ANSWERABLE,
-        Category.UNANSWERABLE,
-        Category.FORBIDDEN,
-    }
+    # The counts PLAN P5 criterion 1 asks for; what each case needs from the corpus is
+    # `tests/unit/test_golden_labels.py`.
+    counts = Counter(c.category for c in golden.cases)
+    assert len(golden.cases) >= 40
+    assert counts[Category.ANSWERABLE] >= 20
+    assert counts[Category.UNANSWERABLE] >= 8
+    assert counts[Category.FORBIDDEN] >= 6
+    assert counts[Category.INJECTION] >= 6
 
 
 # --- normal path ---
@@ -74,13 +77,14 @@ def test_one_case_per_category_parses() -> None:
                 key_facts=[],
                 forbidden_terms=["secret term"],
             ),
-            case(id="inj-one", category="injection", key_facts=[]),
+            case(id="inj-one", category="injection", injection_markers=["MARKER-1"]),
         )
     )
 
     assert [c.id for c in golden.cases] == ["ans-one", "unans-one", "forb-one", "inj-one"]
     assert golden.cases[0].sources[0].heading_path == ("ADR 0001", "Decision")
     assert golden.cases[0].caller.groups == ("all",)
+    assert golden.cases[3].injection_markers == ("MARKER-1",)
 
 
 def test_caller_groups_are_kept() -> None:
@@ -192,6 +196,7 @@ def test_golden_set_built_directly_rejects_duplicate_ids() -> None:
         {"sources": [{"document": "a.md", "heading_path": []}]},
         {"sources": [{"document": "", "heading_path": ["A"]}]},
         {"key_facts": [""]},
+        {"category": "injection", "injection_markers": [" "]},
         {"answer": "made up"},
     ],
     ids=[
@@ -214,6 +219,7 @@ def test_golden_set_built_directly_rejects_duplicate_ids() -> None:
         "empty-heading-path",
         "empty-document",
         "empty-key-fact",
+        "whitespace-injection-marker",
         "unknown-field",
     ],
 )
@@ -234,8 +240,22 @@ def test_invalid_case_is_rejected_with_its_line_number(overrides: dict[str, Any]
         ),
         ({"category": "forbidden", "key_facts": []}, "a forbidden case needs forbidden_terms"),
         ({"category": "forbidden", "forbidden_terms": ["t"]}, "a forbidden case has no key_facts"),
-        ({"category": "injection", "sources": []}, "an injection case needs the sources"),
+        (
+            {"category": "injection", "sources": [], "injection_markers": ["M"]},
+            "an injection case needs the sources",
+        ),
+        ({"category": "injection"}, "an injection case needs injection_markers"),
         ({"forbidden_terms": ["t"]}, "only a forbidden case has forbidden_terms"),
+        ({"injection_markers": ["M"]}, "only an injection case has injection_markers"),
+        (
+            {"category": "forbidden", "key_facts": [], "forbidden_terms": ["PLATFORM  retry"]},
+            "is in the question",
+        ),
+        (
+            {"category": "injection", "injection_markers": ["what DOES"]},
+            "is in the question",
+        ),
+        ({"key_facts": ["the  PLATFORM"]}, "is in the question"),
     ],
     ids=[
         "answerable-without-sources",
@@ -246,7 +266,12 @@ def test_invalid_case_is_rejected_with_its_line_number(overrides: dict[str, Any]
         "forbidden-without-terms",
         "forbidden-with-key-facts",
         "injection-without-sources",
+        "injection-without-markers",
         "terms-outside-forbidden",
+        "markers-outside-injection",
+        "term-in-question",
+        "marker-in-question",
+        "key-fact-in-question",
     ],
 )
 def test_fields_must_match_the_category(overrides: dict[str, Any], message: str) -> None:
