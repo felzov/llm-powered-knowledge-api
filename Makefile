@@ -2,7 +2,7 @@
 
 .PHONY: install lint format typecheck test test-integration check check-all up down run \
 	db-migrate db-revision seed model chunk-tokens ask-smoke \
-	eval-corpus
+	eval-corpus eval-db eval-load
 
 # The test database from `make up` (created by docker/postgres-init). Test code refuses a database
 # whose name does not end in `_test`; a direct `pytest -m integration` run without this variable
@@ -89,6 +89,17 @@ ask-smoke:
 eval-corpus:
 > @test -n "$(REPOS_DIR)" || { echo 'usage: make eval-corpus REPOS_DIR=..' >&2; exit 2; }
 > uv run --locked python -m scripts.import_corpus --repos-dir "$(REPOS_DIR)"
+
+# Creates the eval database (knowledge_api_eval, on DATABASE_URL's server) if it is missing and
+# migrates it. Never drops it: to start over, drop it by hand (the loader prints the command when
+# it refuses the database) and run this again.
+eval-db:
+> uv run --locked python -m scripts.eval_db
+
+# Loads eval/corpus into the eval database with the local model (`make model`, `make eval-db`
+# first). Loading again stores nothing; a database loaded with other settings is refused.
+eval-load:
+> uv run --locked python -m scripts.load_corpus
 
 # Issues an API key in DATABASE_URL's database and prints it once; only its hash is stored.
 # Creates the tenant, groups and principal if missing: `make -s seed TENANT=acme PRINCIPAL=alice

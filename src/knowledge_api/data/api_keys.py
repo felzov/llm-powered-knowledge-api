@@ -8,6 +8,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from knowledge_api.domain.principal import Principal
+
 # One statement: the key, its principal and that principal's groups. A principal without groups
 # gets an empty array, not a missing row.
 _SELECT_KEY: Final = text(
@@ -44,6 +46,29 @@ _UPSERT_PRINCIPAL: Final = text(
 _INSERT_MEMBERSHIP: Final = text(
     "INSERT INTO principal_groups (tenant_id, principal_id, group_id) "
     "VALUES (:tenant_id, :principal_id, :group_id) ON CONFLICT DO NOTHING"
+)
+_SELECT_MEMBERSHIPS: Final = text(
+    "SELECT group_id FROM principal_groups WHERE principal_id = :principal_id"
+)
+# A principal by tenant and name, with its groups by id and by slug.
+_SELECT_NAMED_PRINCIPAL: Final = text(
+    """
+    SELECT p.id,
+           p.tenant_id,
+           COALESCE(
+               array_agg(g.id) FILTER (WHERE g.id IS NOT NULL), CAST(ARRAY[] AS uuid[])
+           ) AS group_ids,
+           COALESCE(
+               array_agg(g.slug ORDER BY g.slug) FILTER (WHERE g.slug IS NOT NULL),
+               CAST(ARRAY[] AS text[])
+           ) AS group_slugs
+    FROM principals AS p
+    JOIN tenants AS t ON t.id = p.tenant_id
+    LEFT JOIN principal_groups AS pg ON pg.principal_id = p.id
+    LEFT JOIN groups AS g ON g.id = pg.group_id
+    WHERE t.slug = :tenant AND p.name = :name
+    GROUP BY p.id
+    """
 )
 _INSERT_KEY: Final = text(
     "INSERT INTO api_keys (principal_id, public_id, key_hash) "
@@ -94,6 +119,35 @@ async def insert_membership(
         _INSERT_MEMBERSHIP,
         {"tenant_id": tenant_id, "principal_id": principal_id, "group_id": group_id},
     )
+
+
+async def select_membership_group_ids(
+    connection: AsyncConnection, principal_id: UUID
+) -> frozenset[UUID]:
+    result = await connection.execute(_SELECT_MEMBERSHIPS, {"principal_id": principal_id})
+    return frozenset(UUID(str(group_id)) for group_id in result.scalars())
+
+
+@dataclass(frozen=True)
+class NamedPrincipal:
+    principal: Principal
+    group_slugs: tuple[str, ...]  # sorted
+
+
+async def select_named_principal(
+    connection: AsyncConnection, tenant: str, name: str
+) -> NamedPrincipal | None:
+    """The principal `name` of tenant `tenant` with its groups, or None if there is none."""
+    params = {"tenant": tenant, "name": name}
+    row = (await connection.execute(_SELECT_NAMED_PRINCIPAL, params)).one_or_none()
+    if row is None:
+        return None
+    principal = Principal(
+        id=row.id,
+        tenant_id=row.tenant_id,
+        group_ids=frozenset(UUID(str(group_id)) for group_id in row.group_ids),
+    )
+    return NamedPrincipal(principal=principal, group_slugs=tuple(row.group_slugs))
 
 
 async def insert_key(

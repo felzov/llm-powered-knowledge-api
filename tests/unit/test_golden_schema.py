@@ -91,6 +91,25 @@ def test_caller_groups_are_kept() -> None:
     assert golden.cases[0].caller.groups == ("all", "ops")
 
 
+def test_a_caller_naming_a_group_twice_is_rejected_with_its_line() -> None:
+    caller = {"tenant": "banking", "groups": ["all", "all"]}
+
+    assert error_of(golden_text(case(caller=caller))).startswith("line 2: caller: ")
+    assert "a group is named twice" in error_of(golden_text(case(caller=caller)))
+
+
+def test_a_missing_golden_file_is_named(tmp_path: Path) -> None:
+    with pytest.raises(GoldenSetError, match=r"^v9\.jsonl: missing$"):
+        load_golden_set(tmp_path / "v9.jsonl")
+
+
+def test_a_golden_file_that_is_not_utf8_is_named(tmp_path: Path) -> None:
+    (tmp_path / "v9.jsonl").write_bytes(b"\xff")
+
+    with pytest.raises(GoldenSetError, match=r"^v9\.jsonl: cannot be read \(UnicodeDecodeError\)$"):
+        load_golden_set(tmp_path / "v9.jsonl")
+
+
 # --- file structure ---
 
 

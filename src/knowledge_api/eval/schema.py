@@ -57,6 +57,13 @@ class Caller(_Schema):
     # group), so a caller with no groups reads nothing and every case would abstain.
     groups: tuple[Slug, ...] = Field(min_length=1)
 
+    @model_validator(mode="after")
+    def _groups_once(self) -> Self:
+        # A group named twice is a typo; the caller would be taken for another caller.
+        if len(set(self.groups)) != len(self.groups):
+            raise ValueError("a group is named twice")
+        return self
+
 
 class SourceLabel(_Schema):
     # Path of the document in its source repository, e.g.
@@ -160,4 +167,10 @@ def parse_golden_set(text: str) -> GoldenSet:
 
 
 def load_golden_set(path: Path) -> GoldenSet:
-    return parse_golden_set(path.read_text(encoding="utf-8"))
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise GoldenSetError(f"{path.name}: missing") from None
+    except (OSError, UnicodeDecodeError) as exc:
+        raise GoldenSetError(f"{path.name}: cannot be read ({type(exc).__name__})") from None
+    return parse_golden_set(text)

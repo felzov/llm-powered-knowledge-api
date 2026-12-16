@@ -1,8 +1,13 @@
-"""Which code touches chunks and their vectors: one reader, one writer.
+"""Which code touches chunks and their vectors: one reader, one writer, and the eval inventory.
 
 A second query on these tables could forget who is asking, so adding one has to fail here first.
 This reads the source text; what the one query returns is tested against PostgreSQL in
 `tests/integration/test_retrieval.py`.
+
+The one exception, decided by Max on 2026-12-15 (PLAN P5 S2): `data/inventory.py` reads every
+tenant's chunk boundaries and embedding model ids for the eval loader. It is pinned below to
+read no text and no vector, to search nothing, and to be reachable only from the eval loader,
+never from what the app serves.
 """
 
 import ast
@@ -14,6 +19,8 @@ import pytest
 ROOT = Path(__file__).parents[2]
 READER = "src/knowledge_api/data/retrieval.py"
 WRITER = "src/knowledge_api/data/chunks.py"
+INVENTORY = "src/knowledge_api/data/inventory.py"
+EVAL_LOAD = "src/knowledge_api/services/eval_load.py"
 SOURCES = {
     path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8")
     for directory in ("src", "scripts")
@@ -26,13 +33,15 @@ def files_matching(pattern: str) -> set[str]:
 
 
 def test_the_application_source_is_what_is_searched() -> None:
-    assert {READER, WRITER, "scripts/seed.py", "src/knowledge_api/main.py"} <= SOURCES.keys()
+    assert {READER, WRITER, INVENTORY, "scripts/seed.py", "src/knowledge_api/main.py"} <= (
+        SOURCES.keys()
+    )
 
 
 @pytest.mark.parametrize(
     ("pattern", "allowed"),
     [
-        (r"\bchunk_embeddings\b", {READER, WRITER}),
+        (r"\bchunk_embeddings\b", {READER, WRITER, INVENTORY}),
         (r"<=>|<->|<#>", {READER}),
         (r"\b(INTO|UPDATE|DELETE FROM) (chunks|chunk_embeddings)\b", {WRITER}),
     ],
@@ -84,7 +93,7 @@ def test_prose_and_variables_called_chunks_are_not_taken_for_a_query() -> None:
 
 def test_only_the_reader_and_the_writer_name_the_chunks_table() -> None:
     naming = {name for name, source in SOURCES.items() if names_the_chunks_table(source)}
-    assert naming == {READER, WRITER}
+    assert naming == {READER, WRITER, INVENTORY}
 
 
 def test_the_writer_never_reads() -> None:
@@ -103,3 +112,39 @@ def test_the_reader_has_one_statement_and_one_way_in() -> None:
         "_nearest",
     ]
     assert len(re.findall(r"\.execute\(", source)) == 1
+
+
+def test_the_inventory_reads_positions_and_model_ids_never_text_or_vectors() -> None:
+    source = SOURCES[INVENTORY]
+    # Every column it names, by table alias: `c` chunks, `e` chunk_embeddings.
+    assert set(re.findall(r"\bc\.(\w+)", source)) == {
+        "id",
+        "document_id",
+        "ordinal",
+        "char_start",
+        "char_end",
+        "heading_path",
+    }
+    assert set(re.findall(r"\be\.(\w+)", source)) == {"chunk_id", "embedding_model_id"}
+    # `d` documents: never `content`, the document's text.
+    assert set(re.findall(r"\bd\.(\w+)", source)) == {
+        "id",
+        "tenant_id",
+        "title",
+        "checksum_sha256",
+    }
+    assert re.findall(r"^(?:async )?def (\w+)", source, re.MULTILINE) == [
+        "select_document_inventory"
+    ]
+    assert len(re.findall(r"\btext\(", source)) == 2
+
+
+def importers_of(module: str) -> set[str]:
+    pattern = rf"^\s*(from {re.escape(module)} import|import {re.escape(module)}\b)"
+    return {name for name, source in SOURCES.items() if re.search(pattern, source, re.MULTILINE)}
+
+
+def test_only_the_eval_loader_reaches_the_inventory() -> None:
+    assert importers_of("knowledge_api.data.inventory") == {EVAL_LOAD}
+    # And the loader only from its script: nothing the app serves can call it.
+    assert importers_of("knowledge_api.services.eval_load") == {"scripts/load_corpus.py"}
