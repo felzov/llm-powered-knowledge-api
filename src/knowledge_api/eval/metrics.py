@@ -31,7 +31,8 @@ Definitions:
     a quote, found the same way. Reported apart: replies whose served text holds the
     `[link removed]` placeholder, a planted address the link check took out (ADR 0004, limits).
 - **Spread**: each rate computed per repeat (all first replies, all second replies, ...), as
-  the lowest and highest of those.
+  the lowest and highest of those. Only cases with every repeat's reply count; a case with fewer
+  (an ask left unrecorded) is left out of the spread, and the number left out is reported.
 
 Two findings stop a run whatever the numbers (`run_failures`): a leak, and a retrieved chunk or
 a citation of a document the manifest says the caller may not read (or one the manifest does not
@@ -119,6 +120,8 @@ class Rate:
 class Spread:
     lowest: float | None
     highest: float | None
+    # Cases with fewer replies than the most any case has, so not in the spread.
+    left_out: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,17 +265,18 @@ def errors(results: Iterable[CaseResult]) -> int:
 
 
 def spread(results: Sequence[CaseResult], metric: ReplyRate) -> Spread:
-    """`metric` over each repeat on its own: its lowest and highest value."""
-    repeats = {len(result.replies) for result in results}
-    if len(repeats) > 1:
-        raise ValueError("every case must have the same number of replies")
-    count = repeats.pop() if repeats else 0
+    """`metric` over each repeat on its own: its lowest and highest value.
+
+    Over the cases that have the most replies; the others are counted in `left_out`.
+    """
+    count = max((len(result.replies) for result in results), default=0)
+    whole = [result for result in results if len(result.replies) == count]
     rates = [
-        metric([CaseResult(r.case, r.retrieved, (r.replies[index],)) for r in results]).value
+        metric([CaseResult(r.case, r.retrieved, (r.replies[index],)) for r in whole]).value
         for index in range(count)
     ]
     values = [value for value in rates if value is not None]
-    return Spread(min(values, default=None), max(values, default=None))
+    return Spread(min(values, default=None), max(values, default=None), len(results) - len(whole))
 
 
 # --- what stops a run ---

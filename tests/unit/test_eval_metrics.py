@@ -329,14 +329,14 @@ def test_spread_skips_a_repeat_that_measured_nothing() -> None:
     assert spread([], answer_rate) == Spread(None, None)
 
 
-def test_spread_refuses_cases_with_different_repeat_counts() -> None:
+def test_spread_leaves_out_a_case_with_fewer_replies_and_counts_it() -> None:
+    # One of a1's asks went unrecorded: its repeats no longer line up with a2's.
     results = [
-        CaseResult(case("answerable", "a1"), (), (ABSTAINED,)),
-        CaseResult(case("answerable", "a2"), (), (ABSTAINED, ABSTAINED)),
+        CaseResult(case("answerable", "a1"), (), (answered("twice", SETUP),)),
+        CaseResult(case("answerable", "a2"), (), (ABSTAINED, answered("twice", SETUP))),
     ]
 
-    with pytest.raises(ValueError, match="same number of replies"):
-        spread(results, answer_rate)
+    assert spread(results, answer_rate) == Spread(0.0, 1.0, left_out=1)
 
 
 # --- what stops a run ---
