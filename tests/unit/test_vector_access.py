@@ -146,5 +146,9 @@ def importers_of(module: str) -> set[str]:
 
 def test_only_the_eval_loader_reaches_the_inventory() -> None:
     assert importers_of("knowledge_api.data.inventory") == {EVAL_LOAD}
-    # And the loader only from its script: nothing the app serves can call it.
-    assert importers_of("knowledge_api.services.eval_load") == {"scripts/load_corpus.py"}
+    # And the loader only from the eval scripts (load, and the run's check before it starts):
+    # nothing the app serves can call it.
+    assert importers_of("knowledge_api.services.eval_load") == {
+        "scripts/load_corpus.py",
+        "scripts/run_eval.py",
+    }

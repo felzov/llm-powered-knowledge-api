@@ -2,7 +2,7 @@
 
 .PHONY: install lint format typecheck test test-integration check check-all up down run \
 	db-migrate db-revision seed model chunk-tokens ask-smoke \
-	eval-corpus eval-db eval-load
+	eval-corpus eval-db eval-load eval-retrieval eval
 
 # The test database from `make up` (created by docker/postgres-init). Test code refuses a database
 # whose name does not end in `_test`; a direct `pytest -m integration` run without this variable
@@ -100,6 +100,16 @@ eval-db:
 # first). Loading again stores nothing; a database loaded with other settings is refused.
 eval-load:
 > uv run --locked python -m scripts.load_corpus
+
+# Runs the golden set on the loaded eval database (`make eval-load` first) and writes a record to
+# eval/runs/. `eval-retrieval`: retrieval only, no model call, free. `eval`: the answer run, paid
+# (credentials: `ant auth login` or ANTHROPIC_API_KEY), within EVAL_MAX_COST, EVAL_REPEATS times
+# per case. Exit 0 (complete), 3 (a leak or an unreadable chunk), 4 (incomplete) or 2 (cannot run).
+eval-retrieval:
+> uv run --locked python -m scripts.run_eval retrieval
+
+eval:
+> uv run --locked python -m scripts.run_eval answer
 
 # Issues an API key in DATABASE_URL's database and prints it once; only its hash is stored.
 # Creates the tenant, groups and principal if missing: `make -s seed TENANT=acme PRINCIPAL=alice

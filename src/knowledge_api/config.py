@@ -63,6 +63,14 @@ class Settings(BaseSettings):
     # How many passages the model sees when a request does not say (at most 10).
     ask_top_k: int = Field(default=5, ge=1, le=ASK_K_MAX)
 
+    # `make eval` (a paid answer run): the most it may spend, in USD at list prices. The run
+    # refuses to start when its worst case is over this, and stops before a call that could
+    # pass it (ADR 0004, rule 7). 8 USD covers the golden set's worst case (about 6) at N = 3.
+    # Finite: `inf` would switch the cap off.
+    eval_max_cost: float = Field(default=8.0, ge=0, allow_inf_nan=False)
+    # How many times an answer run asks each case: replies vary, so one is not enough.
+    eval_repeats: int = Field(default=3, ge=1)
+
     # For this application's own loggers (`knowledge_api.*`).
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
