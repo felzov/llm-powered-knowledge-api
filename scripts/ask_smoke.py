@@ -35,14 +35,13 @@ from typing import Final
 from knowledge_api.domain.citations import verify_quotes
 from knowledge_api.domain.prompt import PROMPT_VERSION
 from knowledge_api.providers import anthropic_model
-from knowledge_api.providers.anthropic_model import AnthropicAnswerModel
+from knowledge_api.providers.anthropic_model import (
+    PRICE_IN_PER_MTOK,
+    PRICE_OUT_PER_MTOK,
+    AnthropicAnswerModel,
+)
 from knowledge_api.providers.errors import ModelOutputError, ProviderError, ProviderTimeoutError
 from knowledge_api.providers.protocols import AnswerModel, AnswerRequest, SourceChunk, StopReason
-
-# List prices in USD per million tokens for claude-opus-5-5 (cached 2026-11-03, as in ADR 0001).
-# An estimate: the invoice is the record.
-PRICE_IN: Final = 4.0
-PRICE_OUT: Final = 20.0
 
 QUESTION: Final = "How do I restart the ingest worker without losing queued jobs?"
 SOURCES: Final = (
@@ -66,7 +65,7 @@ SOURCES: Final = (
 
 
 def cost_usd(input_tokens: int, output_tokens: int) -> float:
-    return (input_tokens * PRICE_IN + output_tokens * PRICE_OUT) / 1_000_000
+    return (input_tokens * PRICE_IN_PER_MTOK + output_tokens * PRICE_OUT_PER_MTOK) / 1_000_000
 
 
 async def smoke(model: AnswerModel, out: Callable[[str], None] = print) -> int:
