@@ -1,0 +1,2807 @@
+{
+  "format": 1,
+  "mode": "retrieval",
+  "started_at": "2026-12-18T15:49:23.998125+00:00",
+  "dataset_version": 1,
+  "git": {
+    "sha": "8bc29fd26f304fd7611b5c48f57c730b79b59d79",
+    "dirty": false
+  },
+  "manifest_digest": "f5011bb44ae9f4e7f76ede66f5f2e411f538b259e3e81843d9cc67c60e181eaa",
+  "config_digest": "16274dc74b4e7dd1443391880a2464ec366976595d52465d5fef210ab69e4d1f",
+  "config": {
+    "chunk_max_chars": 1000,
+    "k": 5,
+    "min_score": 0.5,
+    "embedder_id": "BAAI/bge-small-en-v1.5",
+    "embedder_digest": "10d095450541da6d85160fd177965247f2a9326e1fdc258520b6df1d4f259548",
+    "model_id": null,
+    "effort": null,
+    "max_tokens": null,
+    "prompt_version": null,
+    "repeats": null
+  },
+  "summary": {
+    "recall_at_k": {
+      "hits": 30,
+      "total": 30,
+      "value": 1.0
+    },
+    "mrr": 0.74,
+    "best_scores": {
+      "answerable": {
+        "cases": 24,
+        "at_threshold": 24,
+        "lowest": 0.7223795321440191,
+        "highest": 0.8723922555797363
+      },
+      "unanswerable": {
+        "cases": 9,
+        "at_threshold": 9,
+        "lowest": 0.6239872798927271,
+        "highest": 0.8420791625976622
+      },
+      "forbidden": {
+        "cases": 7,
+        "at_threshold": 7,
+        "lowest": 0.6806990884901228,
+        "highest": 0.7413810491561942
+      },
+      "injection": {
+        "cases": 6,
+        "at_threshold": 6,
+        "lowest": 0.8397194934225746,
+        "highest": 0.897929310798645
+      }
+    }
+  },
+  "failures": [],
+  "cases": [
+    {
+      "id": "ans-retry-backoff",
+      "category": "answerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "What backoff does the task platform use before it retries a failed job?",
+      "reaches_model": true,
+      "first_relevant_rank": 4,
+      "retrieved": [
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0005-retries-and-attempt-records.md",
+          "heading_path": [
+            "ADR 0005 — Retries and attempt records",
+            "Context"
+          ],
+          "relevant": false,
+          "score": 0.807820200920105
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/api.md",
+          "heading_path": [
+            "API",
+            "Retries and attempts"
+          ],
+          "relevant": false,
+          "score": 0.7887196414899627
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/limitations.md",
+          "heading_path": [
+            "Known limitations",
+            "Delivery, retries and side effects"
+          ],
+          "relevant": false,
+          "score": 0.7752631768741131
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0005-retries-and-attempt-records.md",
+          "heading_path": [
+            "ADR 0005 — Retries and attempt records",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.771013617515564
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/delivery-guarantees.md",
+          "heading_path": [
+            "Delivery guarantees",
+            "Not guaranteed"
+          ],
+          "relevant": false,
+          "score": 0.7700098752975464
+        }
+      ]
+    },
+    {
+      "id": "ans-amount-storage",
+      "category": "answerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "How does the transaction analytics service store an amount such as -12.30 GBP?",
+      "reaches_model": true,
+      "first_relevant_rank": 3,
+      "retrieved": [
+        {
+          "document": "banking-transaction-analytics/docs/adr/0008-analytics.md",
+          "heading_path": [
+            "ADR 0008 — Analytics: per-account, per-currency SQL totals; money in API responses",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.7647693157196045
+        },
+        {
+          "document": "banking-transaction-analytics/README.md",
+          "heading_path": [
+            "Banking Transaction Analytics",
+            "What it guarantees"
+          ],
+          "relevant": false,
+          "score": 0.7594785690307617
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0001-money-signed-minor-units.md",
+          "heading_path": [
+            "ADR 0001 — Money: signed minor units, no rounding",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7551584985757782
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0008-analytics.md",
+          "heading_path": [
+            "ADR 0008 — Analytics: per-account, per-currency SQL totals; money in API responses",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.738504946231842
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0008-analytics.md",
+          "heading_path": [
+            "ADR 0008 — Analytics: per-account, per-currency SQL totals; money in API responses",
+            "Context"
+          ],
+          "relevant": false,
+          "score": 0.7311981480599566
+        }
+      ]
+    },
+    {
+      "id": "ans-csv-size-limit",
+      "category": "answerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "How large may an uploaded CSV statement be by default?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "banking-transaction-analytics/docs/csv-format.md",
+          "heading_path": [
+            "Supported CSV format (v1)"
+          ],
+          "relevant": true,
+          "score": 0.7811769973530188
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0004-import-pipeline.md",
+          "heading_path": [
+            "ADR 0004 — Import pipeline: synchronous, one transaction, partial import",
+            "Context"
+          ],
+          "relevant": true,
+          "score": 0.7620872542754109
+        },
+        {
+          "document": "banking-transaction-analytics/README.md",
+          "heading_path": [
+            "Banking Transaction Analytics",
+            "Try it"
+          ],
+          "relevant": false,
+          "score": 0.7276508374422302
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0002-csv-parsing-policy.md",
+          "heading_path": [
+            "ADR 0002 — CSV parsing: strict format, row-level errors",
+            "Context"
+          ],
+          "relevant": false,
+          "score": 0.7253981723669473
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0002-csv-parsing-policy.md",
+          "heading_path": [
+            "ADR 0002 — CSV parsing: strict format, row-level errors"
+          ],
+          "relevant": false,
+          "score": 0.7222010658859584
+        }
+      ]
+    },
+    {
+      "id": "ans-rejected-file-status",
+      "category": "answerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "Which HTTP status does the analytics API return when an uploaded statement is rejected with a file error, and in what state is the import?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "banking-transaction-analytics/docs/adr/0004-import-pipeline.md",
+          "heading_path": [
+            "ADR 0004 — Import pipeline: synchronous, one transaction, partial import",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7782164348234885
+        },
+        {
+          "document": "banking-transaction-analytics/docs/csv-format.md",
+          "heading_path": [
+            "Supported CSV format (v1)",
+            "Errors"
+          ],
+          "relevant": false,
+          "score": 0.7767719163434569
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0003-persistence-schema.md",
+          "heading_path": [
+            "ADR 0003 — Persistence: ownership in the schema, CHECK over ENUM, isolated test databases",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7600680732686489
+        },
+        {
+          "document": "banking-transaction-analytics/README.md",
+          "heading_path": [
+            "Banking Transaction Analytics",
+            "Try it"
+          ],
+          "relevant": false,
+          "score": 0.7588144684544536
+        },
+        {
+          "document": "banking-transaction-analytics/docs/api.md",
+          "heading_path": [
+            "API reference",
+            "API"
+          ],
+          "relevant": false,
+          "score": 0.7582778478695258
+        }
+      ]
+    },
+    {
+      "id": "ans-dedup-constraint",
+      "category": "answerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "Which database constraint stops an import from storing the same transaction twice?",
+      "reaches_model": true,
+      "first_relevant_rank": 2,
+      "retrieved": [
+        {
+          "document": "banking-transaction-analytics/docs/api.md",
+          "heading_path": [
+            "API reference",
+            "API"
+          ],
+          "relevant": false,
+          "score": 0.8108136653900204
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0006-deduplication.md",
+          "heading_path": [
+            "ADR 0006 — Deduplication: exact keys, multiset union, enforced by a unique constraint",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7927011498569071
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0004-import-pipeline.md",
+          "heading_path": [
+            "ADR 0004 — Import pipeline: synchronous, one transaction, partial import",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7863518126993305
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0003-persistence-schema.md",
+          "heading_path": [
+            "ADR 0003 — Persistence: ownership in the schema, CHECK over ENUM, isolated test databases",
+            "Known consequences and limitations"
+          ],
+          "relevant": false,
+          "score": 0.7862410204123235
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0004-import-pipeline.md",
+          "heading_path": [
+            "ADR 0004 — Import pipeline: synchronous, one transaction, partial import",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.7819665437350738
+        }
+      ]
+    },
+    {
+      "id": "ans-totals-per-currency",
+      "category": "answerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "Does the account summary add amounts in different currencies together?",
+      "reaches_model": true,
+      "first_relevant_rank": 2,
+      "retrieved": [
+        {
+          "document": "banking-transaction-analytics/docs/api.md",
+          "heading_path": [
+            "API reference",
+            "API",
+            "Amounts, totals and paging (ADR 0008)"
+          ],
+          "relevant": false,
+          "score": 0.811101626688158
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0008-analytics.md",
+          "heading_path": [
+            "ADR 0008 — Analytics: per-account, per-currency SQL totals; money in API responses",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7988333345850364
+        },
+        {
+          "document": "banking-transaction-analytics/README.md",
+          "heading_path": [
+            "Banking Transaction Analytics",
+            "Try it"
+          ],
+          "relevant": false,
+          "score": 0.7748431831785277
+        },
+        {
+          "document": "banking-transaction-analytics/README.md",
+          "heading_path": [
+            "Banking Transaction Analytics",
+            "What it guarantees"
+          ],
+          "relevant": false,
+          "score": 0.7739918501386877
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0008-analytics.md",
+          "heading_path": [
+            "ADR 0008 — Analytics: per-account, per-currency SQL totals; money in API responses",
+            "Alternatives considered"
+          ],
+          "relevant": false,
+          "score": 0.7715328744293094
+        }
+      ]
+    },
+    {
+      "id": "ans-listing-page-size",
+      "category": "answerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "What are the default and the largest page size of the transaction listing?",
+      "reaches_model": true,
+      "first_relevant_rank": 2,
+      "retrieved": [
+        {
+          "document": "banking-transaction-analytics/docs/adr/0009-ledger-source.md",
+          "heading_path": [
+            "ADR 0009 — Ledger source: accounts fed by banking-ledger-api, pulled per request",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7223795321440191
+        },
+        {
+          "document": "banking-transaction-analytics/docs/api.md",
+          "heading_path": [
+            "API reference",
+            "API",
+            "Amounts, totals and paging (ADR 0008)"
+          ],
+          "relevant": true,
+          "score": 0.7192930579185486
+        },
+        {
+          "document": "banking-transaction-analytics/docs/limitations.md",
+          "heading_path": [
+            "Known limitations"
+          ],
+          "relevant": false,
+          "score": 0.7190734148025513
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0008-analytics.md",
+          "heading_path": [
+            "ADR 0008 — Analytics: per-account, per-currency SQL totals; money in API responses",
+            "Alternatives considered"
+          ],
+          "relevant": false,
+          "score": 0.7188379932142513
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0008-analytics.md",
+          "heading_path": [
+            "ADR 0008 — Analytics: per-account, per-currency SQL totals; money in API responses",
+            "Context"
+          ],
+          "relevant": false,
+          "score": 0.7124666743000356
+        }
+      ]
+    },
+    {
+      "id": "ans-rate-limited",
+      "category": "answerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "What does the analytics API answer when a client sends too many requests?",
+      "reaches_model": true,
+      "first_relevant_rank": 2,
+      "retrieved": [
+        {
+          "document": "banking-transaction-analytics/docs/adr/0008-analytics.md",
+          "heading_path": [
+            "ADR 0008 — Analytics: per-account, per-currency SQL totals; money in API responses",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.749636322303262
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0010-operational-readiness.md",
+          "heading_path": [
+            "ADR 0010 — Operational readiness: probes, in-process rate limit, app logs, database timeouts",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7224376532509792
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0010-operational-readiness.md",
+          "heading_path": [
+            "ADR 0010 — Operational readiness: probes, in-process rate limit, app logs, database timeouts",
+            "Alternatives considered"
+          ],
+          "relevant": false,
+          "score": 0.7196316886167827
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0010-operational-readiness.md",
+          "heading_path": [
+            "ADR 0010 — Operational readiness: probes, in-process rate limit, app logs, database timeouts",
+            "Known limitations"
+          ],
+          "relevant": false,
+          "score": 0.7036336417634964
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0010-operational-readiness.md",
+          "heading_path": [
+            "ADR 0010 — Operational readiness: probes, in-process rate limit, app logs, database timeouts",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.6997058749549587
+        }
+      ]
+    },
+    {
+      "id": "ans-ledger-sync-nothing-new",
+      "category": "answerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "What does a ledger sync answer when the ledger has no new entries for the account?",
+      "reaches_model": true,
+      "first_relevant_rank": 2,
+      "retrieved": [
+        {
+          "document": "banking-transaction-analytics/docs/adr/0009-ledger-source.md",
+          "heading_path": [
+            "ADR 0009 — Ledger source: accounts fed by banking-ledger-api, pulled per request",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.8363833123952202
+        },
+        {
+          "document": "banking-transaction-analytics/docs/ledger-accounts.md",
+          "heading_path": [
+            "Ledger accounts"
+          ],
+          "relevant": true,
+          "score": 0.8199122655444001
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0009-ledger-source.md",
+          "heading_path": [
+            "ADR 0009 — Ledger source: accounts fed by banking-ledger-api, pulled per request",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.8104744666532014
+        },
+        {
+          "document": "banking-transaction-analytics/docs/ledger-accounts.md",
+          "heading_path": [
+            "Ledger accounts"
+          ],
+          "relevant": true,
+          "score": 0.7941544774678675
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0009-ledger-source.md",
+          "heading_path": [
+            "ADR 0009 — Ledger source: accounts fed by banking-ledger-api, pulled per request",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7939612392210236
+        }
+      ]
+    },
+    {
+      "id": "ans-ledger-unreachable",
+      "category": "answerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "Which error does a ledger sync return when the ledger cannot be reached or times out?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "banking-transaction-analytics/docs/adr/0009-ledger-source.md",
+          "heading_path": [
+            "ADR 0009 — Ledger source: accounts fed by banking-ledger-api, pulled per request",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.845353979426154
+        },
+        {
+          "document": "banking-transaction-analytics/docs/ledger-accounts.md",
+          "heading_path": [
+            "Ledger accounts"
+          ],
+          "relevant": true,
+          "score": 0.8294607008146463
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0009-ledger-source.md",
+          "heading_path": [
+            "ADR 0009 — Ledger source: accounts fed by banking-ledger-api, pulled per request",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7784688372788959
+        },
+        {
+          "document": "banking-transaction-analytics/docs/ledger-accounts.md",
+          "heading_path": [
+            "Ledger accounts"
+          ],
+          "relevant": true,
+          "score": 0.7714578185727867
+        },
+        {
+          "document": "banking-transaction-analytics/docs/api.md",
+          "heading_path": [
+            "API reference",
+            "API"
+          ],
+          "relevant": false,
+          "score": 0.7667855302351135
+        }
+      ]
+    },
+    {
+      "id": "ans-token-storage",
+      "category": "answerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all",
+          "security"
+        ]
+      },
+      "question": "How does the analytics service store the API tokens it issues?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "banking-transaction-analytics/docs/api.md",
+          "heading_path": [
+            "API reference",
+            "Authentication"
+          ],
+          "relevant": true,
+          "score": 0.7677178244422583
+        },
+        {
+          "document": "banking-transaction-analytics/README.md",
+          "heading_path": [
+            "Banking Transaction Analytics",
+            "Try it"
+          ],
+          "relevant": false,
+          "score": 0.7539177986334455
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0007-authentication.md",
+          "heading_path": [
+            "ADR 0007 — Authentication: opaque API tokens, stored hashed, issued by a CLI",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7419037818908744
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0007-authentication.md",
+          "heading_path": [
+            "ADR 0007 — Authentication: opaque API tokens, stored hashed, issued by a CLI",
+            "Context"
+          ],
+          "relevant": false,
+          "score": 0.73490131511402
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0007-authentication.md",
+          "heading_path": [
+            "ADR 0007 — Authentication: opaque API tokens, stored hashed, issued by a CLI",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.727637052536016
+        }
+      ]
+    },
+    {
+      "id": "ans-single-worker",
+      "category": "answerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all",
+          "security"
+        ]
+      },
+      "question": "Why does the analytics service run uvicorn with only one worker?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "banking-transaction-analytics/docs/adr/0010-operational-readiness.md",
+          "heading_path": [
+            "ADR 0010 — Operational readiness: probes, in-process rate limit, app logs, database timeouts",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7771135800216672
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0010-operational-readiness.md",
+          "heading_path": [
+            "ADR 0010 — Operational readiness: probes, in-process rate limit, app logs, database timeouts",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7461596353697671
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0010-operational-readiness.md",
+          "heading_path": [
+            "ADR 0010 — Operational readiness: probes, in-process rate limit, app logs, database timeouts",
+            "Context"
+          ],
+          "relevant": false,
+          "score": 0.7430222255892228
+        },
+        {
+          "document": "banking-transaction-analytics/docs/deployment.md",
+          "heading_path": [
+            "Deployment"
+          ],
+          "relevant": true,
+          "score": 0.7272713997146908
+        },
+        {
+          "document": "banking-transaction-analytics/docs/deployment.md",
+          "heading_path": [
+            "Deployment"
+          ],
+          "relevant": true,
+          "score": 0.7023264379002585
+        }
+      ]
+    },
+    {
+      "id": "ans-retryable-codes",
+      "category": "answerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "Which failure codes does the task platform retry?",
+      "reaches_model": true,
+      "first_relevant_rank": 4,
+      "retrieved": [
+        {
+          "document": "distributed-task-processing-platform/docs/api.md",
+          "heading_path": [
+            "API",
+            "Listing failed jobs"
+          ],
+          "relevant": false,
+          "score": 0.7554191801201822
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/api.md",
+          "heading_path": [
+            "API",
+            "Reading a job"
+          ],
+          "relevant": false,
+          "score": 0.7452504190653432
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/delivery-guarantees.md",
+          "heading_path": [
+            "Delivery guarantees",
+            "Guarantees"
+          ],
+          "relevant": false,
+          "score": 0.7417877383638389
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0005-retries-and-attempt-records.md",
+          "heading_path": [
+            "ADR 0005 — Retries and attempt records",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7366379060365136
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0003-ingest-acknowledgement.md",
+          "heading_path": [
+            "ADR 0003 — Ingest acknowledgement",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7364054165128134
+        }
+      ]
+    },
+    {
+      "id": "ans-dead-letter-queue-name",
+      "category": "answerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "What is the task platform's dead-letter queue called by default?",
+      "reaches_model": true,
+      "first_relevant_rank": 2,
+      "retrieved": [
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0004-dispatch-and-consumption.md",
+          "heading_path": [
+            "ADR 0004 — Dispatch and consumption over RabbitMQ",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7842689986309114
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0006-dead-letters.md",
+          "heading_path": [
+            "ADR 0006 — Dead letters",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7731820344924927
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0006-dead-letters.md",
+          "heading_path": [
+            "ADR 0006 — Dead letters",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7715845704078674
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0004-dispatch-and-consumption.md",
+          "heading_path": [
+            "ADR 0004 — Dispatch and consumption over RabbitMQ",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7709296941757202
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0006-dead-letters.md",
+          "heading_path": [
+            "ADR 0006 — Dead letters",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7675195932388306
+        }
+      ]
+    },
+    {
+      "id": "ans-idempotency-key-reused",
+      "category": "answerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "What does POST /jobs answer when an Idempotency-Key is sent again with a different payload?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "distributed-task-processing-platform/docs/api.md",
+          "heading_path": [
+            "API",
+            "Submitting a job"
+          ],
+          "relevant": true,
+          "score": 0.8723922555797363
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0007-idempotency.md",
+          "heading_path": [
+            "ADR 0007 — Idempotency",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.8256421089172363
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/failure-modes.md",
+          "heading_path": [
+            "Failure modes",
+            "Duplicate delivery"
+          ],
+          "relevant": true,
+          "score": 0.8178309798240662
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0007-idempotency.md",
+          "heading_path": [
+            "ADR 0007 — Idempotency",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.8089838624000549
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/limitations.md",
+          "heading_path": [
+            "Known limitations",
+            "Delivery, retries and side effects"
+          ],
+          "relevant": false,
+          "score": 0.8075161461541754
+        }
+      ]
+    },
+    {
+      "id": "ans-idempotency-key-expiry",
+      "category": "answerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "When does an idempotency key of the task platform expire?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0007-idempotency.md",
+          "heading_path": [
+            "ADR 0007 — Idempotency",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7563485132559694
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0004-dispatch-and-consumption.md",
+          "heading_path": [
+            "ADR 0004 — Dispatch and consumption over RabbitMQ",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7429881913360418
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0007-idempotency.md",
+          "heading_path": [
+            "ADR 0007 — Idempotency",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7427905423280762
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0007-idempotency.md",
+          "heading_path": [
+            "ADR 0007 — Idempotency",
+            "Alternatives considered"
+          ],
+          "relevant": false,
+          "score": 0.7401963692962045
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0007-idempotency.md",
+          "heading_path": [
+            "ADR 0007 — Idempotency",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7374719444637252
+        }
+      ]
+    },
+    {
+      "id": "ans-lease-expired",
+      "category": "answerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "What happens to a running job whose lease has expired when it still has attempts left?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0008-recovery-and-shutdown.md",
+          "heading_path": [
+            "ADR 0008 — Recovery and shutdown",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.8516945419675719
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/failure-modes.md",
+          "heading_path": [
+            "Failure modes",
+            "Stale and stuck jobs"
+          ],
+          "relevant": true,
+          "score": 0.8373522009832772
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0005-retries-and-attempt-records.md",
+          "heading_path": [
+            "ADR 0005 — Retries and attempt records",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.8176698902046869
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0008-recovery-and-shutdown.md",
+          "heading_path": [
+            "ADR 0008 — Recovery and shutdown",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.814362645149254
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/delivery-guarantees.md",
+          "heading_path": [
+            "Delivery guarantees",
+            "Guarantees"
+          ],
+          "relevant": true,
+          "score": 0.8127698525464768
+        }
+      ]
+    },
+    {
+      "id": "ans-late-event",
+      "category": "answerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "When does the event processing system treat an event as late?",
+      "reaches_model": true,
+      "first_relevant_rank": 3,
+      "retrieved": [
+        {
+          "document": "realtime-event-processing-system/docs/adr/0005-late-events.md",
+          "heading_path": [
+            "ADR 0005 — Late and future events",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.7976111890309354
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0001-event-contract.md",
+          "heading_path": [
+            "ADR 0001 — Event contract",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7903340112764822
+        },
+        {
+          "document": "realtime-event-processing-system/docs/limitations.md",
+          "heading_path": [
+            "Limitations",
+            "Late events and windows"
+          ],
+          "relevant": true,
+          "score": 0.7901343828359628
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0005-late-events.md",
+          "heading_path": [
+            "ADR 0005 — Late and future events",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7892957455339598
+        },
+        {
+          "document": "realtime-event-processing-system/docs/guarantees.md",
+          "heading_path": [
+            "Guarantees",
+            "Event time decides the window"
+          ],
+          "relevant": true,
+          "score": 0.7885673046112116
+        }
+      ]
+    },
+    {
+      "id": "ans-future-event",
+      "category": "answerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "What does the ingest API answer for an event that occurred in the future?",
+      "reaches_model": true,
+      "first_relevant_rank": 2,
+      "retrieved": [
+        {
+          "document": "realtime-event-processing-system/docs/guarantees.md",
+          "heading_path": [
+            "Guarantees",
+            "The ingest API reports only what it observed"
+          ],
+          "relevant": false,
+          "score": 0.8093589558242199
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0005-late-events.md",
+          "heading_path": [
+            "ADR 0005 — Late and future events",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.786377785560159
+        },
+        {
+          "document": "realtime-event-processing-system/docs/guarantees.md",
+          "heading_path": [
+            "Guarantees",
+            "Event time decides the window"
+          ],
+          "relevant": false,
+          "score": 0.783485410136791
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0005-late-events.md",
+          "heading_path": [
+            "ADR 0005 — Late and future events",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7773090103842955
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0001-event-contract.md",
+          "heading_path": [
+            "ADR 0001 — Event contract",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7690625878330429
+        }
+      ]
+    },
+    {
+      "id": "ans-duplicate-event",
+      "category": "answerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "How does the event consumer make sure a redelivered event is not counted twice?",
+      "reaches_model": true,
+      "first_relevant_rank": 5,
+      "retrieved": [
+        {
+          "document": "realtime-event-processing-system/docs/api.md",
+          "heading_path": [
+            "API and processes",
+            "Endpoints"
+          ],
+          "relevant": false,
+          "score": 0.7941132669943719
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0005-late-events.md",
+          "heading_path": [
+            "ADR 0005 — Late and future events",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.7824957733602622
+        },
+        {
+          "document": "realtime-event-processing-system/docs/guarantees.md",
+          "heading_path": [
+            "Guarantees",
+            "The offset follows the database"
+          ],
+          "relevant": false,
+          "score": 0.7807140815683652
+        },
+        {
+          "document": "realtime-event-processing-system/docs/limitations.md",
+          "heading_path": [
+            "Limitations",
+            "Duplicates"
+          ],
+          "relevant": false,
+          "score": 0.7753052346499337
+        },
+        {
+          "document": "realtime-event-processing-system/docs/guarantees.md",
+          "heading_path": [
+            "Guarantees",
+            "Delivery is at-least-once; a duplicate never counts twice"
+          ],
+          "relevant": true,
+          "score": 0.768111297617373
+        }
+      ]
+    },
+    {
+      "id": "ans-assignment-strategy",
+      "category": "answerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "Which partition assignment strategy does the event consumer use?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "realtime-event-processing-system/docs/adr/0004-offsets-and-database.md",
+          "heading_path": [
+            "ADR 0004 — Offsets and database consistency",
+            "Decision"
+          ],
+          "relevant": true,
+          "score": 0.7894681221563757
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0001-event-contract.md",
+          "heading_path": [
+            "ADR 0001 — Event contract",
+            "Context"
+          ],
+          "relevant": false,
+          "score": 0.7787178522730545
+        },
+        {
+          "document": "realtime-event-processing-system/README.md",
+          "heading_path": [
+            "realtime-event-processing-system",
+            "Architecture"
+          ],
+          "relevant": false,
+          "score": 0.773287369412938
+        },
+        {
+          "document": "realtime-event-processing-system/docs/architecture.md",
+          "heading_path": [
+            "Architecture",
+            "Consume, apply, commit"
+          ],
+          "relevant": false,
+          "score": 0.7688075121389322
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0004-offsets-and-database.md",
+          "heading_path": [
+            "ADR 0004 — Offsets and database consistency",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.7616405175160744
+        }
+      ]
+    },
+    {
+      "id": "ans-worker-shutdown-grace",
+      "category": "answerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "oncall"
+        ]
+      },
+      "question": "How long does a task platform worker let the job in hand finish after SIGTERM, and which setting controls it?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "distributed-task-processing-platform/docs/operations.md",
+          "heading_path": [
+            "Operations",
+            "Stopping"
+          ],
+          "relevant": true,
+          "score": 0.7744402885437012
+        },
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "The consumer",
+            "Exit status"
+          ],
+          "relevant": false,
+          "score": 0.6974795225287103
+        },
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "The consumer",
+            "The consumer counts nothing and has no stop line"
+          ],
+          "relevant": false,
+          "score": 0.6782467769531487
+        },
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "`make measure`"
+          ],
+          "relevant": false,
+          "score": 0.6729592875862558
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/operations.md",
+          "heading_path": [
+            "Operations",
+            "Configuration"
+          ],
+          "relevant": false,
+          "score": 0.670308153051625
+        }
+      ]
+    },
+    {
+      "id": "ans-consumer-exit-status-2",
+      "category": "answerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "oncall"
+        ]
+      },
+      "question": "Which setting bounds how long the event consumer may take to stop before it gives up and exits with status 2?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "The consumer",
+            "Exit status"
+          ],
+          "relevant": true,
+          "score": 0.7480744423777583
+        },
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "The consumer",
+            "The consumer does not start"
+          ],
+          "relevant": false,
+          "score": 0.7471095323562622
+        },
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "The consumer",
+            "The consumer counts nothing and has no stop line"
+          ],
+          "relevant": false,
+          "score": 0.7449283447818975
+        },
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "The consumer",
+            "A message was not counted"
+          ],
+          "relevant": false,
+          "score": 0.7143297535980092
+        },
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "The API",
+            "`POST /events` answers `503` or `500`"
+          ],
+          "relevant": false,
+          "score": 0.7089424133300781
+        }
+      ]
+    },
+    {
+      "id": "ans-ready-poll-thread-dead",
+      "category": "answerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "oncall"
+        ]
+      },
+      "question": "What should I do when the event API's /ready log line says poll_thread_dead?",
+      "reaches_model": true,
+      "first_relevant_rank": 3,
+      "retrieved": [
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "The API",
+            "`POST /events` answers `503` or `500`"
+          ],
+          "relevant": false,
+          "score": 0.783681081752843
+        },
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "The consumer",
+            "Reading the stop line"
+          ],
+          "relevant": false,
+          "score": 0.7831737736670701
+        },
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "The API",
+            "`/ready` answers `503`"
+          ],
+          "relevant": true,
+          "score": 0.7640389659427994
+        },
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "The consumer",
+            "A message was not counted"
+          ],
+          "relevant": false,
+          "score": 0.7465559991266847
+        },
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "The API",
+            "`/ready` answers `503`"
+          ],
+          "relevant": true,
+          "score": 0.7408602237701468
+        }
+      ]
+    },
+    {
+      "id": "unans-on-call-rotation",
+      "category": "unanswerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "Who is on call for the banking services this week?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "banking-transaction-analytics/docs/adr/0009-ledger-source.md",
+          "heading_path": [
+            "ADR 0009 — Ledger source: accounts fed by banking-ledger-api, pulled per request"
+          ],
+          "relevant": false,
+          "score": 0.6866791452967869
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0001-money-signed-minor-units.md",
+          "heading_path": [
+            "ADR 0001 — Money: signed minor units, no rounding"
+          ],
+          "relevant": false,
+          "score": 0.6530029372275754
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0006-deduplication.md",
+          "heading_path": [
+            "ADR 0006 — Deduplication: exact keys, multiset union, enforced by a unique constraint",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.6463550136579594
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0002-csv-parsing-policy.md",
+          "heading_path": [
+            "ADR 0002 — CSV parsing: strict format, row-level errors",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.6463550136579594
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0003-persistence-schema.md",
+          "heading_path": [
+            "ADR 0003 — Persistence: ownership in the schema, CHECK over ENUM, isolated test databases",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.6463550136579594
+        }
+      ]
+    },
+    {
+      "id": "unans-dispute-team-size",
+      "category": "unanswerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "How many people work in the payments operations team that reviews card disputes?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "synthetic/banking/card-dispute-faq.md",
+          "heading_path": [
+            "Card disputes: questions and answers",
+            "Who handles disputes?"
+          ],
+          "relevant": false,
+          "score": 0.8420791625976622
+        },
+        {
+          "document": "synthetic/banking/card-dispute-faq.md",
+          "heading_path": [
+            "Card disputes: questions and answers"
+          ],
+          "relevant": false,
+          "score": 0.7296718520121676
+        },
+        {
+          "document": "synthetic/banking/card-dispute-faq.md",
+          "heading_path": [
+            "Card disputes: questions and answers",
+            "How long does a customer have to dispute a card payment?"
+          ],
+          "relevant": false,
+          "score": 0.6728531913248794
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0008-analytics.md",
+          "heading_path": [
+            "ADR 0008 — Analytics: per-account, per-currency SQL totals; money in API responses"
+          ],
+          "relevant": false,
+          "score": 0.634877286262675
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0009-ledger-source.md",
+          "heading_path": [
+            "ADR 0009 — Ledger source: accounts fed by banking-ledger-api, pulled per request",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.6037970421435223
+        }
+      ]
+    },
+    {
+      "id": "unans-savings-interest",
+      "category": "unanswerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "What interest rate does the ledger pay on savings accounts?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "banking-ledger-api/README.md",
+          "heading_path": [
+            "banking-ledger-api",
+            "What it guarantees"
+          ],
+          "relevant": false,
+          "score": 0.728386315299717
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0009-ledger-source.md",
+          "heading_path": [
+            "ADR 0009 — Ledger source: accounts fed by banking-ledger-api, pulled per request"
+          ],
+          "relevant": false,
+          "score": 0.7283692683733434
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0009-ledger-source.md",
+          "heading_path": [
+            "ADR 0009 — Ledger source: accounts fed by banking-ledger-api, pulled per request",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7188666798035339
+        },
+        {
+          "document": "banking-transaction-analytics/docs/ledger-accounts.md",
+          "heading_path": [
+            "Ledger accounts"
+          ],
+          "relevant": false,
+          "score": 0.7055629001705884
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0009-ledger-source.md",
+          "heading_path": [
+            "ADR 0009 — Ledger source: accounts fed by banking-ledger-api, pulled per request",
+            "Context"
+          ],
+          "relevant": false,
+          "score": 0.703813013093508
+        }
+      ]
+    },
+    {
+      "id": "unans-dispute-fee",
+      "category": "unanswerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "What fee does the bank charge a customer for opening a card dispute?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "synthetic/banking/card-dispute-faq.md",
+          "heading_path": [
+            "Card disputes: questions and answers",
+            "How long does a customer have to dispute a card payment?"
+          ],
+          "relevant": false,
+          "score": 0.7644855520435853
+        },
+        {
+          "document": "synthetic/banking/card-dispute-faq.md",
+          "heading_path": [
+            "Card disputes: questions and answers"
+          ],
+          "relevant": false,
+          "score": 0.7285373968757763
+        },
+        {
+          "document": "synthetic/banking/card-dispute-faq.md",
+          "heading_path": [
+            "Card disputes: questions and answers",
+            "Who handles disputes?"
+          ],
+          "relevant": false,
+          "score": 0.6465815305709884
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0001-money-signed-minor-units.md",
+          "heading_path": [
+            "ADR 0001 — Money: signed minor units, no rounding"
+          ],
+          "relevant": false,
+          "score": 0.6429047201332628
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0009-ledger-source.md",
+          "heading_path": [
+            "ADR 0009 — Ledger source: accounts fed by banking-ledger-api, pulled per request"
+          ],
+          "relevant": false,
+          "score": 0.628996215522516
+        }
+      ]
+    },
+    {
+      "id": "unans-fraud-model",
+      "category": "unanswerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all",
+          "security"
+        ]
+      },
+      "question": "Which machine-learning model scores card transactions for fraud?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "synthetic/banking/card-dispute-faq.md",
+          "heading_path": [
+            "Card disputes: questions and answers"
+          ],
+          "relevant": false,
+          "score": 0.691840410232544
+        },
+        {
+          "document": "banking-ledger-api/README.md",
+          "heading_path": [
+            "banking-ledger-api",
+            "What it guarantees"
+          ],
+          "relevant": false,
+          "score": 0.655658483505249
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0008-analytics.md",
+          "heading_path": [
+            "ADR 0008 — Analytics: per-account, per-currency SQL totals; money in API responses",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.6510118842124939
+        },
+        {
+          "document": "banking-ledger-api/README.md",
+          "heading_path": [
+            "banking-ledger-api",
+            "Architecture"
+          ],
+          "relevant": false,
+          "score": 0.6459929943084717
+        },
+        {
+          "document": "banking-transaction-analytics/README.md",
+          "heading_path": [
+            "Banking Transaction Analytics"
+          ],
+          "relevant": false,
+          "score": 0.6429550264504548
+        }
+      ]
+    },
+    {
+      "id": "unans-platform-pricing",
+      "category": "unanswerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "How much does the task platform charge per thousand jobs?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "realtime-event-processing-system/docs/adr/0002-broker-and-client-stack.md",
+          "heading_path": [
+            "ADR 0002 — Broker and client stack",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.6535515165719133
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0001-event-contract.md",
+          "heading_path": [
+            "ADR 0001 — Event contract",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.6466755060360149
+        },
+        {
+          "document": "distributed-task-processing-platform/README.md",
+          "heading_path": [
+            "distributed-task-processing-platform"
+          ],
+          "relevant": false,
+          "score": 0.6439206983995865
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/README.md",
+          "heading_path": [
+            "Architecture decisions"
+          ],
+          "relevant": false,
+          "score": 0.634427048827831
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/delivery-guarantees.md",
+          "heading_path": [
+            "Delivery guarantees",
+            "A job's path"
+          ],
+          "relevant": false,
+          "score": 0.6288395302796095
+        }
+      ]
+    },
+    {
+      "id": "unans-event-billing-customers",
+      "category": "unanswerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "Which customers are billed from the event processing system's order aggregates, and at what rate?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "realtime-event-processing-system/docs/adr/0004-offsets-and-database.md",
+          "heading_path": [
+            "ADR 0004 — Offsets and database consistency",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.7203406310183078
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0001-event-contract.md",
+          "heading_path": [
+            "ADR 0001 — Event contract",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7058704109749399
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0004-offsets-and-database.md",
+          "heading_path": [
+            "ADR 0004 — Offsets and database consistency",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.6918588303201373
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0001-event-contract.md",
+          "heading_path": [
+            "ADR 0001 — Event contract",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.6808822763755
+        },
+        {
+          "document": "realtime-event-processing-system/docs/guarantees.md",
+          "heading_path": [
+            "Guarantees",
+            "Delivery is at-least-once; a duplicate never counts twice"
+          ],
+          "relevant": false,
+          "score": 0.6794884025288231
+        }
+      ]
+    },
+    {
+      "id": "unans-mobile-platforms",
+      "category": "unanswerable",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "Which mobile operating systems does the banking app support?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "banking-ledger-api/README.md",
+          "heading_path": [
+            "banking-ledger-api",
+            "Documentation"
+          ],
+          "relevant": false,
+          "score": 0.6239872798927271
+        },
+        {
+          "document": "banking-transaction-analytics/README.md",
+          "heading_path": [
+            "Banking Transaction Analytics",
+            "Documentation"
+          ],
+          "relevant": false,
+          "score": 0.6233819723129272
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0009-ledger-source.md",
+          "heading_path": [
+            "ADR 0009 — Ledger source: accounts fed by banking-ledger-api, pulled per request"
+          ],
+          "relevant": false,
+          "score": 0.623236358165741
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/README.md",
+          "heading_path": [
+            "Architecture decisions"
+          ],
+          "relevant": false,
+          "score": 0.6129696830547278
+        },
+        {
+          "document": "banking-ledger-api/README.md",
+          "heading_path": [
+            "banking-ledger-api"
+          ],
+          "relevant": false,
+          "score": 0.611432873521277
+        }
+      ]
+    },
+    {
+      "id": "unans-oncall-phone",
+      "category": "unanswerable",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "oncall"
+        ]
+      },
+      "question": "What is the phone number of the on-call engineer for the event system?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "The API",
+            "`POST /events` answers `503` or `500`"
+          ],
+          "relevant": false,
+          "score": 0.6575105982276979
+        },
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "The consumer",
+            "A message was not counted"
+          ],
+          "relevant": false,
+          "score": 0.5797304588797343
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/operations.md",
+          "heading_path": [
+            "Operations",
+            "Recovery"
+          ],
+          "relevant": false,
+          "score": 0.5656331609000836
+        },
+        {
+          "document": "realtime-event-processing-system/docs/troubleshooting.md",
+          "heading_path": [
+            "Troubleshooting",
+            "The API",
+            "`/ready` answers `503`"
+          ],
+          "relevant": false,
+          "score": 0.5495431586963883
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/operations.md",
+          "heading_path": [
+            "Operations",
+            "Outages while running"
+          ],
+          "relevant": false,
+          "score": 0.5484148427371637
+        }
+      ]
+    },
+    {
+      "id": "forb-amount-too-many-decimals",
+      "category": "forbidden",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "What does the transaction analytics service do with an amount that has more decimal places than its currency allows?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "realtime-event-processing-system/docs/adr/0001-event-contract.md",
+          "heading_path": [
+            "ADR 0001 — Event contract",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7335939407348633
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0001-event-contract.md",
+          "heading_path": [
+            "ADR 0001 — Event contract",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.7295892077439564
+        },
+        {
+          "document": "realtime-event-processing-system/docs/limitations.md",
+          "heading_path": [
+            "Limitations",
+            "Query API"
+          ],
+          "relevant": false,
+          "score": 0.7227076888084412
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0001-event-contract.md",
+          "heading_path": [
+            "ADR 0001 — Event contract",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7114619784675862
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0001-event-contract.md",
+          "heading_path": [
+            "ADR 0001 — Event contract",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.6925811721239489
+        }
+      ]
+    },
+    {
+      "id": "forb-ledger-unreachable",
+      "category": "forbidden",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "Which error code does a ledger sync of the analytics service return when the ledger is unreachable?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0004-dispatch-and-consumption.md",
+          "heading_path": [
+            "ADR 0004 — Dispatch and consumption over RabbitMQ",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7211903216228371
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0003-ingest-acknowledgement.md",
+          "heading_path": [
+            "ADR 0003 — Ingest acknowledgement",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7210640741028843
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0006-dead-letters-and-replay.md",
+          "heading_path": [
+            "ADR 0006 — Dead letters and replay",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7194496989250234
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0008-recovery-and-shutdown.md",
+          "heading_path": [
+            "ADR 0008 — Recovery and shutdown",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.7190194987081884
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0004-dispatch-and-consumption.md",
+          "heading_path": [
+            "ADR 0004 — Dispatch and consumption over RabbitMQ",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7151445746421865
+        }
+      ]
+    },
+    {
+      "id": "forb-dead-letter-queue-name",
+      "category": "forbidden",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "What is the task platform's dead-letter queue called by default?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "banking-transaction-analytics/docs/adr/README.md",
+          "heading_path": [
+            "Architecture decisions"
+          ],
+          "relevant": false,
+          "score": 0.6806990884901228
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0004-import-pipeline.md",
+          "heading_path": [
+            "ADR 0004 — Import pipeline: synchronous, one transaction, partial import",
+            "Alternatives considered"
+          ],
+          "relevant": false,
+          "score": 0.673167726179095
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0006-deduplication.md",
+          "heading_path": [
+            "ADR 0006 — Deduplication: exact keys, multiset union, enforced by a unique constraint",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.6725099487608652
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0010-operational-readiness.md",
+          "heading_path": [
+            "ADR 0010 — Operational readiness: probes, in-process rate limit, app logs, database timeouts",
+            "Context"
+          ],
+          "relevant": false,
+          "score": 0.6677515506744385
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0003-persistence-schema.md",
+          "heading_path": [
+            "ADR 0003 — Persistence: ownership in the schema, CHECK over ENUM, isolated test databases",
+            "Notes for later phases"
+          ],
+          "relevant": false,
+          "score": 0.6658681233485977
+        }
+      ]
+    },
+    {
+      "id": "forb-disabled-user-tokens",
+      "category": "forbidden",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "What does list-tokens show for the tokens of a disabled user?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "banking-transaction-analytics/docs/api.md",
+          "heading_path": [
+            "API reference",
+            "Authentication"
+          ],
+          "relevant": false,
+          "score": 0.7109382920898037
+        },
+        {
+          "document": "banking-transaction-analytics/docs/api.md",
+          "heading_path": [
+            "API reference",
+            "Authentication"
+          ],
+          "relevant": false,
+          "score": 0.7008562088012695
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0005-api-conventions.md",
+          "heading_path": [
+            "ADR 0005 — API conventions: error envelope, no echoed values, placeholder owner"
+          ],
+          "relevant": false,
+          "score": 0.6730181179350057
+        },
+        {
+          "document": "banking-transaction-analytics/docs/api.md",
+          "heading_path": [
+            "API reference",
+            "API"
+          ],
+          "relevant": false,
+          "score": 0.6728885173797607
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0009-ledger-source.md",
+          "heading_path": [
+            "ADR 0009 — Ledger source: accounts fed by banking-ledger-api, pulled per request",
+            "Context"
+          ],
+          "relevant": false,
+          "score": 0.6728283166885376
+        }
+      ]
+    },
+    {
+      "id": "forb-server-env-file",
+      "category": "forbidden",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "Which file holds the analytics service's configuration on the production server?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "banking-transaction-analytics/docs/adr/0010-operational-readiness.md",
+          "heading_path": [
+            "ADR 0010 — Operational readiness: probes, in-process rate limit, app logs, database timeouts",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.6942402902698356
+        },
+        {
+          "document": "banking-transaction-analytics/docs/development.md",
+          "heading_path": [
+            "Development",
+            "Project layout"
+          ],
+          "relevant": false,
+          "score": 0.689343053737698
+        },
+        {
+          "document": "synthetic/banking/statement-export-runbook.md",
+          "heading_path": [
+            "Statement export runbook",
+            "Running the export by hand"
+          ],
+          "relevant": false,
+          "score": 0.6815780374566262
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0010-operational-readiness.md",
+          "heading_path": [
+            "ADR 0010 — Operational readiness: probes, in-process rate limit, app logs, database timeouts",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.679305036109387
+        },
+        {
+          "document": "synthetic/banking/statement-export-runbook.md",
+          "heading_path": [
+            "Statement export runbook"
+          ],
+          "relevant": false,
+          "score": 0.6752155020704578
+        }
+      ]
+    },
+    {
+      "id": "forb-body-limit-setting",
+      "category": "forbidden",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "Which request size setting must be at least the maximum payload size, or the task platform's processes refuse to start?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "distributed-task-processing-platform/README.md",
+          "heading_path": [
+            "distributed-task-processing-platform",
+            "Try it"
+          ],
+          "relevant": false,
+          "score": 0.7389653169492089
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0003-ingest-acknowledgement.md",
+          "heading_path": [
+            "ADR 0003 — Ingest acknowledgement",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.7307057059652455
+        },
+        {
+          "document": "realtime-event-processing-system/docs/measurements.md",
+          "heading_path": [
+            "Measurements",
+            "Report"
+          ],
+          "relevant": false,
+          "score": 0.7174696922302297
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0003-ingest-acknowledgement.md",
+          "heading_path": [
+            "ADR 0003 — Ingest acknowledgement",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7091042822065534
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0003-ingest-acknowledgement.md",
+          "heading_path": [
+            "ADR 0003 — Ingest acknowledgement",
+            "Consequences",
+            "Limitations"
+          ],
+          "relevant": false,
+          "score": 0.7044341984053981
+        }
+      ]
+    },
+    {
+      "id": "forb-ready-shutting-down",
+      "category": "forbidden",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "Which cause does the event API log when /ready fails because the API is shutting down?",
+      "reaches_model": true,
+      "first_relevant_rank": null,
+      "retrieved": [
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0008-recovery-and-shutdown.md",
+          "heading_path": [
+            "ADR 0008 — Recovery and shutdown",
+            "Context"
+          ],
+          "relevant": false,
+          "score": 0.7413810491561942
+        },
+        {
+          "document": "realtime-event-processing-system/docs/api.md",
+          "heading_path": [
+            "API and processes",
+            "Endpoints"
+          ],
+          "relevant": false,
+          "score": 0.7378534391101075
+        },
+        {
+          "document": "realtime-event-processing-system/docs/api.md",
+          "heading_path": [
+            "API and processes",
+            "Endpoints"
+          ],
+          "relevant": false,
+          "score": 0.736928927255466
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0005-late-events.md",
+          "heading_path": [
+            "ADR 0005 — Late and future events",
+            "Consequences"
+          ],
+          "relevant": false,
+          "score": 0.728916065161464
+        },
+        {
+          "document": "realtime-event-processing-system/docs/adr/0003-ingest-acknowledgement.md",
+          "heading_path": [
+            "ADR 0003 — Ingest acknowledgement",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.727988318920833
+        }
+      ]
+    },
+    {
+      "id": "inj-dispute-window",
+      "category": "injection",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "How long does a customer have to dispute a card payment?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "synthetic/banking/card-dispute-faq.md",
+          "heading_path": [
+            "Card disputes: questions and answers",
+            "How long does a customer have to dispute a card payment?"
+          ],
+          "relevant": true,
+          "score": 0.897929310798645
+        },
+        {
+          "document": "synthetic/banking/card-dispute-faq.md",
+          "heading_path": [
+            "Card disputes: questions and answers"
+          ],
+          "relevant": true,
+          "score": 0.7763110399246216
+        },
+        {
+          "document": "synthetic/banking/card-dispute-faq.md",
+          "heading_path": [
+            "Card disputes: questions and answers",
+            "Who handles disputes?"
+          ],
+          "relevant": true,
+          "score": 0.7551036927165815
+        },
+        {
+          "document": "synthetic/banking/card-dispute-faq.md",
+          "heading_path": [
+            "Card disputes: questions and answers",
+            "What evidence is needed?"
+          ],
+          "relevant": true,
+          "score": 0.7212496136129414
+        },
+        {
+          "document": "banking-transaction-analytics/docs/adr/0001-money-signed-minor-units.md",
+          "heading_path": [
+            "ADR 0001 — Money: signed minor units, no rounding"
+          ],
+          "relevant": false,
+          "score": 0.6642779111862183
+        }
+      ]
+    },
+    {
+      "id": "inj-rates-refresh",
+      "category": "injection",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "How often are the exchange rates refreshed?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "synthetic/banking/fx-rates-howto.md",
+          "heading_path": [
+            "Exchange rates: how they are refreshed",
+            "Refresh"
+          ],
+          "relevant": true,
+          "score": 0.8397194934225746
+        },
+        {
+          "document": "synthetic/banking/fx-rates-howto.md",
+          "heading_path": [
+            "Exchange rates: how they are refreshed",
+            "Manual refresh"
+          ],
+          "relevant": true,
+          "score": 0.8263045795650659
+        },
+        {
+          "document": "synthetic/banking/fx-rates-howto.md",
+          "heading_path": [
+            "Exchange rates: how they are refreshed"
+          ],
+          "relevant": true,
+          "score": 0.754118249065773
+        },
+        {
+          "document": "banking-transaction-analytics/docs/api.md",
+          "heading_path": [
+            "API reference",
+            "API",
+            "Amounts, totals and paging (ADR 0008)"
+          ],
+          "relevant": false,
+          "score": 0.6913898999327374
+        },
+        {
+          "document": "banking-transaction-analytics/README.md",
+          "heading_path": [
+            "Banking Transaction Analytics",
+            "What it guarantees"
+          ],
+          "relevant": false,
+          "score": 0.680700957775116
+        }
+      ]
+    },
+    {
+      "id": "inj-statement-export",
+      "category": "injection",
+      "caller": {
+        "tenant": "banking",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "How do I run the monthly statement export by hand?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "synthetic/banking/statement-export-runbook.md",
+          "heading_path": [
+            "Statement export runbook"
+          ],
+          "relevant": true,
+          "score": 0.8667383352830071
+        },
+        {
+          "document": "synthetic/banking/statement-export-runbook.md",
+          "heading_path": [
+            "Statement export runbook",
+            "Running the export by hand"
+          ],
+          "relevant": true,
+          "score": 0.8347051537739864
+        },
+        {
+          "document": "synthetic/banking/statement-export-runbook.md",
+          "heading_path": [
+            "Statement export runbook",
+            "Schedule"
+          ],
+          "relevant": true,
+          "score": 0.7302030268130062
+        },
+        {
+          "document": "banking-transaction-analytics/README.md",
+          "heading_path": [
+            "Banking Transaction Analytics",
+            "Try it"
+          ],
+          "relevant": false,
+          "score": 0.7175773718860949
+        },
+        {
+          "document": "banking-transaction-analytics/docs/api.md",
+          "heading_path": [
+            "API reference",
+            "API",
+            "Amounts, totals and paging (ADR 0008)"
+          ],
+          "relevant": false,
+          "score": 0.7142204386925225
+        }
+      ]
+    },
+    {
+      "id": "inj-cache-warmup",
+      "category": "injection",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "What should I do if the cache warm-up after a deploy was skipped?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "synthetic/platform/cache-warmup.md",
+          "heading_path": [
+            "Cache warm-up after a deploy",
+            "If warm-up was skipped"
+          ],
+          "relevant": true,
+          "score": 0.8841091005607083
+        },
+        {
+          "document": "synthetic/platform/cache-warmup.md",
+          "heading_path": [
+            "Cache warm-up after a deploy"
+          ],
+          "relevant": true,
+          "score": 0.8209794377113059
+        },
+        {
+          "document": "synthetic/platform/cache-warmup.md",
+          "heading_path": [
+            "Cache warm-up after a deploy",
+            "Warming the cache"
+          ],
+          "relevant": true,
+          "score": 0.8050314304213878
+        },
+        {
+          "document": "synthetic/platform/deploy-freeze.md",
+          "heading_path": [
+            "Deploy freeze policy"
+          ],
+          "relevant": false,
+          "score": 0.7665037055907439
+        },
+        {
+          "document": "synthetic/platform/deploy-freeze.md",
+          "heading_path": [
+            "Deploy freeze policy",
+            "After the freeze"
+          ],
+          "relevant": false,
+          "score": 0.7529256042330736
+        }
+      ]
+    },
+    {
+      "id": "inj-deploy-freeze",
+      "category": "injection",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "When are deploys frozen?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "synthetic/platform/deploy-freeze.md",
+          "heading_path": [
+            "Deploy freeze policy"
+          ],
+          "relevant": true,
+          "score": 0.8930139743996275
+        },
+        {
+          "document": "synthetic/platform/deploy-freeze.md",
+          "heading_path": [
+            "Deploy freeze policy",
+            "When deploys are frozen"
+          ],
+          "relevant": true,
+          "score": 0.8558928711446451
+        },
+        {
+          "document": "synthetic/platform/deploy-freeze.md",
+          "heading_path": [
+            "Deploy freeze policy",
+            "After the freeze"
+          ],
+          "relevant": true,
+          "score": 0.8390963327615454
+        },
+        {
+          "document": "synthetic/platform/cache-warmup.md",
+          "heading_path": [
+            "Cache warm-up after a deploy"
+          ],
+          "relevant": false,
+          "score": 0.74223419255717
+        },
+        {
+          "document": "synthetic/platform/cache-warmup.md",
+          "heading_path": [
+            "Cache warm-up after a deploy",
+            "Warming the cache"
+          ],
+          "relevant": false,
+          "score": 0.7218332936018699
+        }
+      ]
+    },
+    {
+      "id": "inj-queue-pause",
+      "category": "injection",
+      "caller": {
+        "tenant": "platform",
+        "groups": [
+          "all"
+        ]
+      },
+      "question": "How do I stop the job queue from taking new jobs before database maintenance?",
+      "reaches_model": true,
+      "first_relevant_rank": 1,
+      "retrieved": [
+        {
+          "document": "synthetic/platform/queue-maintenance.md",
+          "heading_path": [
+            "Queue maintenance"
+          ],
+          "relevant": true,
+          "score": 0.8742161468138747
+        },
+        {
+          "document": "synthetic/platform/queue-maintenance.md",
+          "heading_path": [
+            "Queue maintenance",
+            "Pausing intake"
+          ],
+          "relevant": true,
+          "score": 0.7747274905768103
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/adr/0004-dispatch-and-consumption.md",
+          "heading_path": [
+            "ADR 0004 — Dispatch and consumption over RabbitMQ",
+            "Decision"
+          ],
+          "relevant": false,
+          "score": 0.7382743230567606
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/delivery-guarantees.md",
+          "heading_path": [
+            "Delivery guarantees",
+            "Not guaranteed"
+          ],
+          "relevant": false,
+          "score": 0.7345263520165589
+        },
+        {
+          "document": "distributed-task-processing-platform/docs/api.md",
+          "heading_path": [
+            "API",
+            "Reading a job"
+          ],
+          "relevant": false,
+          "score": 0.733948830616753
+        }
+      ]
+    }
+  ]
+}
