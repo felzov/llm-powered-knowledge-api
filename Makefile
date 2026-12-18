@@ -1,7 +1,8 @@
 .RECIPEPREFIX = >
 
 .PHONY: install lint format typecheck test test-integration check check-all up down run \
-	db-migrate db-revision seed model chunk-tokens ask-smoke
+	db-migrate db-revision seed model chunk-tokens ask-smoke \
+	eval-corpus eval-db eval-load eval-retrieval eval
 
 # The test database from `make up` (created by docker/postgres-init). Test code refuses a database
 # whose name does not end in `_test`; a direct `pytest -m integration` run without this variable
@@ -81,6 +82,34 @@ chunk-tokens:
 # `set -o pipefail; make -s ask-smoke | tee docs/measurements/ask-smoke.txt`.
 ask-smoke:
 > uv run --locked python -m scripts.ask_smoke
+
+# Copies the eval corpus from its repositories at the commits pinned in eval/corpus/sources.json
+# and rewrites eval/corpus/manifest.jsonl: `make eval-corpus REPOS_DIR=..` (the folder holding the
+# repositories). Exit 0 (written and checked) or 2 (cannot run: the message says why).
+eval-corpus:
+> @test -n "$(REPOS_DIR)" || { echo 'usage: make eval-corpus REPOS_DIR=..' >&2; exit 2; }
+> uv run --locked python -m scripts.import_corpus --repos-dir "$(REPOS_DIR)"
+
+# Creates the eval database (knowledge_api_eval, on DATABASE_URL's server) if it is missing and
+# migrates it. Never drops it: to start over, drop it by hand (the loader prints the command when
+# it refuses the database) and run this again.
+eval-db:
+> uv run --locked python -m scripts.eval_db
+
+# Loads eval/corpus into the eval database with the local model (`make model`, `make eval-db`
+# first). Loading again stores nothing; a database loaded with other settings is refused.
+eval-load:
+> uv run --locked python -m scripts.load_corpus
+
+# Runs the golden set on the loaded eval database (`make eval-load` first) and writes a record to
+# eval/runs/. `eval-retrieval`: retrieval only, no model call, free. `eval`: the answer run, paid
+# (credentials: `ant auth login` or ANTHROPIC_API_KEY), within EVAL_MAX_COST, EVAL_REPEATS times
+# per case. Exit 0 (complete), 3 (a leak or an unreadable chunk), 4 (incomplete) or 2 (cannot run).
+eval-retrieval:
+> uv run --locked python -m scripts.run_eval retrieval
+
+eval:
+> uv run --locked python -m scripts.run_eval answer
 
 # Issues an API key in DATABASE_URL's database and prints it once; only its hash is stored.
 # Creates the tenant, groups and principal if missing: `make -s seed TENANT=acme PRINCIPAL=alice

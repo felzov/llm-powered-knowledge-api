@@ -80,6 +80,19 @@ def escape_markup(text: str, *, keep: str = "") -> str:
     return text
 
 
+_ESCAPED: Final = re.compile(r"\\([\\\[\]<>&])")
+
+
+def unescape_markup(text: str) -> str:
+    """`text` with the backslashes `escape_markup` added taken out again.
+
+    For reading a served answer as the model wrote it (the eval matches key facts this way). A
+    backslash before any other character is left alone, as `escape_markup` never adds one there.
+    Read left to right, so `\\\\[` (an escaped backslash, then an escaped `[`) gives `\\[`.
+    """
+    return _ESCAPED.sub(r"\1", text)
+
+
 def neutralise_links(answer: str, cited_texts: Iterable[str]) -> LinkCheck:
     """`answer` with unsourced bare addresses replaced and all markup escaped."""
     allowed: set[str] = set()

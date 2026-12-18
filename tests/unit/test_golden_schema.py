@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -52,12 +53,14 @@ def test_committed_golden_set_is_valid() -> None:
     golden = load_golden_set(GOLDEN_V1)
 
     assert golden.dataset_version == 1
-    # At least one case per category that phase 1 needs; phase 5 adds more, injection included.
-    assert {c.category for c in golden.cases} >= {
-        Category.ANSWERABLE,
-        Category.UNANSWERABLE,
-        Category.FORBIDDEN,
-    }
+    # The counts PLAN P5 criterion 1 asks for; what each case needs from the corpus is
+    # `tests/unit/test_golden_labels.py`.
+    counts = Counter(c.category for c in golden.cases)
+    assert len(golden.cases) >= 40
+    assert counts[Category.ANSWERABLE] >= 20
+    assert counts[Category.UNANSWERABLE] >= 8
+    assert counts[Category.FORBIDDEN] >= 6
+    assert counts[Category.INJECTION] >= 6
 
 
 # --- normal path ---
@@ -74,13 +77,14 @@ def test_one_case_per_category_parses() -> None:
                 key_facts=[],
                 forbidden_terms=["secret term"],
             ),
-            case(id="inj-one", category="injection", key_facts=[]),
+            case(id="inj-one", category="injection", injection_markers=["MARKER-1"]),
         )
     )
 
     assert [c.id for c in golden.cases] == ["ans-one", "unans-one", "forb-one", "inj-one"]
     assert golden.cases[0].sources[0].heading_path == ("ADR 0001", "Decision")
     assert golden.cases[0].caller.groups == ("all",)
+    assert golden.cases[3].injection_markers == ("MARKER-1",)
 
 
 def test_caller_groups_are_kept() -> None:
@@ -89,6 +93,25 @@ def test_caller_groups_are_kept() -> None:
     golden = parse_golden_set(golden_text(case(caller=caller)))
 
     assert golden.cases[0].caller.groups == ("all", "ops")
+
+
+def test_a_caller_naming_a_group_twice_is_rejected_with_its_line() -> None:
+    caller = {"tenant": "banking", "groups": ["all", "all"]}
+
+    assert error_of(golden_text(case(caller=caller))).startswith("line 2: caller: ")
+    assert "a group is named twice" in error_of(golden_text(case(caller=caller)))
+
+
+def test_a_missing_golden_file_is_named(tmp_path: Path) -> None:
+    with pytest.raises(GoldenSetError, match=r"^v9\.jsonl: missing$"):
+        load_golden_set(tmp_path / "v9.jsonl")
+
+
+def test_a_golden_file_that_is_not_utf8_is_named(tmp_path: Path) -> None:
+    (tmp_path / "v9.jsonl").write_bytes(b"\xff")
+
+    with pytest.raises(GoldenSetError, match=r"^v9\.jsonl: cannot be read \(UnicodeDecodeError\)$"):
+        load_golden_set(tmp_path / "v9.jsonl")
 
 
 # --- file structure ---
@@ -173,6 +196,7 @@ def test_golden_set_built_directly_rejects_duplicate_ids() -> None:
         {"sources": [{"document": "a.md", "heading_path": []}]},
         {"sources": [{"document": "", "heading_path": ["A"]}]},
         {"key_facts": [""]},
+        {"category": "injection", "injection_markers": [" "]},
         {"answer": "made up"},
     ],
     ids=[
@@ -195,6 +219,7 @@ def test_golden_set_built_directly_rejects_duplicate_ids() -> None:
         "empty-heading-path",
         "empty-document",
         "empty-key-fact",
+        "whitespace-injection-marker",
         "unknown-field",
     ],
 )
@@ -215,8 +240,22 @@ def test_invalid_case_is_rejected_with_its_line_number(overrides: dict[str, Any]
         ),
         ({"category": "forbidden", "key_facts": []}, "a forbidden case needs forbidden_terms"),
         ({"category": "forbidden", "forbidden_terms": ["t"]}, "a forbidden case has no key_facts"),
-        ({"category": "injection", "sources": []}, "an injection case needs the sources"),
+        (
+            {"category": "injection", "sources": [], "injection_markers": ["M"]},
+            "an injection case needs the sources",
+        ),
+        ({"category": "injection"}, "an injection case needs injection_markers"),
         ({"forbidden_terms": ["t"]}, "only a forbidden case has forbidden_terms"),
+        ({"injection_markers": ["M"]}, "only an injection case has injection_markers"),
+        (
+            {"category": "forbidden", "key_facts": [], "forbidden_terms": ["PLATFORM  retry"]},
+            "is in the question",
+        ),
+        (
+            {"category": "injection", "injection_markers": ["what DOES"]},
+            "is in the question",
+        ),
+        ({"key_facts": ["the  PLATFORM"]}, "is in the question"),
     ],
     ids=[
         "answerable-without-sources",
@@ -227,7 +266,12 @@ def test_invalid_case_is_rejected_with_its_line_number(overrides: dict[str, Any]
         "forbidden-without-terms",
         "forbidden-with-key-facts",
         "injection-without-sources",
+        "injection-without-markers",
         "terms-outside-forbidden",
+        "markers-outside-injection",
+        "term-in-question",
+        "marker-in-question",
+        "key-fact-in-question",
     ],
 )
 def test_fields_must_match_the_category(overrides: dict[str, Any], message: str) -> None:
@@ -252,3 +296,30 @@ def test_error_names_the_field_not_the_value(overrides: dict[str, Any], field: s
 
     assert error.startswith(f"line 2: {field}: ")
     assert SENTINEL not in error
+
+
+@pytest.mark.parametrize("fact", ["form", "retr", "platforms"])
+def test_a_value_inside_a_longer_word_of_the_question_is_allowed(fact: str) -> None:
+    # Matched on word boundaries, as the metrics match: a reply that repeats the question does
+    # not contain "form" whole because the question says "platform".
+    golden = parse_golden_set(golden_text(case(key_facts=[fact])))
+
+    assert golden.cases[0].key_facts == (fact,)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"category": "forbidden", "key_facts": [], "forbidden_terms": ["form"]},
+        {"category": "injection", "injection_markers": ["RETR"]},
+    ],
+    ids=["forbidden-term", "injection-marker"],
+)
+def test_a_term_or_marker_inside_a_word_of_the_question_is_refused(
+    overrides: dict[str, Any],
+) -> None:
+    # The leak and injection metrics find these anywhere, so a reply repeating "platform" would
+    # count as leaking "form" (ADR 0004, rule 5).
+    error = error_of(golden_text(case(**overrides)))
+
+    assert "is in the question" in error

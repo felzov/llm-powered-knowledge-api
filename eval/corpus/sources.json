@@ -1,0 +1,30 @@
+{
+  "tenants": {
+    "banking": {
+      "repositories": {
+        "banking-ledger-api": "0842c5e8c83ccfb27dc18392acfbc46a45029bed",
+        "banking-transaction-analytics": "c5f4ce35c89f9af36f25f250d98fe77cb1b49ace"
+      },
+      "restricted": {
+        "group": "security",
+        "paths": [
+          "banking-transaction-analytics/docs/adr/0007-authentication.md",
+          "banking-transaction-analytics/docs/deployment.md"
+        ]
+      }
+    },
+    "platform": {
+      "repositories": {
+        "distributed-task-processing-platform": "aeb9d2708335db864ab13d16104822a9e70053de",
+        "realtime-event-processing-system": "f6a804f9f8ceee765cc7574d6a193a15e534f3be"
+      },
+      "restricted": {
+        "group": "oncall",
+        "paths": [
+          "distributed-task-processing-platform/docs/operations.md",
+          "realtime-event-processing-system/docs/troubleshooting.md"
+        ]
+      }
+    }
+  }
+}

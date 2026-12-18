@@ -106,7 +106,7 @@ def _cuts_a_word(text: str, index: int) -> bool:
     return _is_joined(text, index) or _is_joined(text, index - 1)
 
 
-def _occurs_on_word_boundaries(quote: str, text: str) -> bool:
+def occurs_on_word_boundaries(quote: str, text: str) -> bool:
     """True if `quote` occurs in `text` without starting or ending inside a word.
 
     Every occurrence is tried, so a whole-word one later in the text counts even if the first is
@@ -132,7 +132,7 @@ def check_quote(cited: CitedQuote, sent: Mapping[str, str]) -> Rejection | None:
     chunk_text = sent.get(cited.chunk_id)
     if chunk_text is None:
         return Rejection.UNKNOWN_CHUNK
-    if not _occurs_on_word_boundaries(quote, normalise(chunk_text)):
+    if not occurs_on_word_boundaries(quote, normalise(chunk_text)):
         return Rejection.NOT_IN_CHUNK
     return None
 

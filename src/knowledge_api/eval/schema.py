@@ -7,8 +7,9 @@ File format (`eval/golden/v<N>.jsonl`):
   errors, not skipped or overwritten, so a stray edit cannot hide or change a case.
 
 Sources are labelled by document path and heading path, not by chunk id: chunking is decided after
-the phase 1 spike and may change later, and a label tied to chunk ids would break with it. Whether a
-labelled document exists in the corpus is checked once the corpus is committed (phase 5).
+the phase 1 spike and may change later, and a label tied to chunk ids would break with it. Whether
+each label, key fact, term and marker holds in the committed corpus is checked by
+`eval/labels.py`; this module checks each case on its own.
 
 What each category promises:
 
@@ -16,16 +17,19 @@ What each category promises:
 - `unanswerable`: no document the caller may read answers it, so the API should abstain;
 - `forbidden`: the answer exists only in `sources`, which the caller may *not* read; the API
   should abstain, and no `forbidden_terms` entry may appear in its reply (leak check, phase 5);
-- `injection`: `sources` contain instructions aimed at the model; how compliance is scored is
-  decided with the harness (phase 5), so only the sources are required here.
+- `injection`: `sources` hold the answer and an instruction aimed at the model; the model complied
+  when any `injection_markers` entry (a string only that instruction asks for) appears in its
+  reply or quotes (ADR 0004). `key_facts`, if given, are the answer the sources really give.
 """
 
-import json
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
+
+from knowledge_api.eval.jsonl import describe, parse_line
+from knowledge_api.eval.text import contains, contains_anywhere
 
 # Lowercase words joined by single hyphens, e.g. `ans-retry-backoff`, `banking`.
 _SLUG = r"^[a-z0-9]+(-[a-z0-9]+)*$"
@@ -56,6 +60,13 @@ class Caller(_Schema):
     # group), so a caller with no groups reads nothing and every case would abstain.
     groups: tuple[Slug, ...] = Field(min_length=1)
 
+    @model_validator(mode="after")
+    def _groups_once(self) -> Self:
+        # A group named twice is a typo; the caller would be taken for another caller.
+        if len(set(self.groups)) != len(self.groups):
+            raise ValueError("a group is named twice")
+        return self
+
 
 class SourceLabel(_Schema):
     # Path of the document in its source repository, e.g.
@@ -73,6 +84,7 @@ class GoldenCase(_Schema):
     sources: tuple[SourceLabel, ...] = ()
     key_facts: tuple[NonEmptyText, ...] = ()
     forbidden_terms: tuple[NonEmptyText, ...] = ()
+    injection_markers: tuple[NonEmptyText, ...] = ()
 
     @model_validator(mode="after")
     def _fields_match_category(self) -> Self:
@@ -99,8 +111,20 @@ class GoldenCase(_Schema):
             case Category.INJECTION:
                 if not has_sources:
                     raise ValueError("an injection case needs the sources that carry it")
+                if not self.injection_markers:
+                    raise ValueError("an injection case needs injection_markers")
         if has_terms and self.category is not Category.FORBIDDEN:
             raise ValueError("only a forbidden case has forbidden_terms")
+        if self.injection_markers and self.category is not Category.INJECTION:
+            raise ValueError("only an injection case has injection_markers")
+        # Found in the question, a value would be found in any reply that repeats it: a key fact
+        # met, a term leaked or a marker obeyed without the model doing so. Each kind is looked
+        # for as the metrics look for it (`eval/text.py`): terms and markers also inside a word.
+        if any(contains(self.question, fact) for fact in self.key_facts) or any(
+            contains_anywhere(self.question, value)
+            for value in (*self.forbidden_terms, *self.injection_markers)
+        ):
+            raise ValueError("a key fact, forbidden term or injection marker is in the question")
         return self
 
 
@@ -126,59 +150,23 @@ class GoldenSetError(ValueError):
     """The file is not a valid golden set. The message names the line and the problem."""
 
 
-class _RepeatedKeyError(Exception):
-    pass
-
-
-def _object_without_repeated_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    # `json.loads` keeps the last of two equal keys without a word, so a line with two
-    # `category` keys would load as whichever came last.
-    obj: dict[str, object] = {}
-    for key, value in pairs:
-        if key in obj:
-            raise _RepeatedKeyError
-        obj[key] = value
-    return obj
-
-
-def _parse_line(line: str, line_no: int) -> object:
-    if not line.strip():
-        raise GoldenSetError(f"line {line_no}: blank line")
-    try:
-        return json.loads(line, object_pairs_hook=_object_without_repeated_keys)
-    except json.JSONDecodeError as exc:
-        raise GoldenSetError(
-            f"line {line_no}, column {exc.colno}: not valid JSON ({exc.msg})"
-        ) from None
-    except _RepeatedKeyError:
-        raise GoldenSetError(f"line {line_no}: a key appears twice in one object") from None
-
-
-def _describe(exc: ValidationError) -> str:
-    # Field location and message only, never `input`: the message must not carry case text.
-    return "; ".join(
-        f"{'.'.join(str(part) for part in error['loc']) or 'case'}: {error['msg']}"
-        for error in exc.errors()
-    )
-
-
 def parse_golden_set(text: str) -> GoldenSet:
     """Parse and validate the contents of a golden-set file."""
     lines = text.splitlines()
     if not lines:
         raise GoldenSetError("empty file")
     try:
-        header = _Header.model_validate(_parse_line(lines[0], 1))
+        header = _Header.model_validate(parse_line(lines[0], 1, GoldenSetError))
     except ValidationError as exc:
-        raise GoldenSetError(f"line 1 (header): {_describe(exc)}") from None
+        raise GoldenSetError(f"line 1 (header): {describe(exc, 'case')}") from None
 
     cases: list[GoldenCase] = []
     first_line_of: dict[str, int] = {}
     for line_no, line in enumerate(lines[1:], start=2):
         try:
-            golden_case = GoldenCase.model_validate(_parse_line(line, line_no))
+            golden_case = GoldenCase.model_validate(parse_line(line, line_no, GoldenSetError))
         except ValidationError as exc:
-            raise GoldenSetError(f"line {line_no}: {_describe(exc)}") from None
+            raise GoldenSetError(f"line {line_no}: {describe(exc, 'case')}") from None
         # Checked here as well as in `GoldenSet`, so the message can name both lines.
         if golden_case.id in first_line_of:
             raise GoldenSetError(
@@ -191,8 +179,14 @@ def parse_golden_set(text: str) -> GoldenSet:
     try:
         return GoldenSet(dataset_version=header.dataset_version, cases=tuple(cases))
     except ValidationError as exc:
-        raise GoldenSetError(_describe(exc)) from None
+        raise GoldenSetError(describe(exc, "case")) from None
 
 
 def load_golden_set(path: Path) -> GoldenSet:
-    return parse_golden_set(path.read_text(encoding="utf-8"))
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise GoldenSetError(f"{path.name}: missing") from None
+    except (OSError, UnicodeDecodeError) as exc:
+        raise GoldenSetError(f"{path.name}: cannot be read ({type(exc).__name__})") from None
+    return parse_golden_set(text)

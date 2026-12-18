@@ -89,6 +89,10 @@ MAX_TOKENS: Final = 2000
 EFFORT: Final = "low"
 # One call, connection to last byte. An assumption: the spike's calls took 1.3-5.6 s.
 TIMEOUT_S: Final = 30.0
+# List prices of MODEL_ID in USD per million tokens (cached 2026-11-03, as in ADR 0001), for
+# estimates and caps (`make ask-smoke`, the eval). An estimate: the invoice is the record.
+PRICE_IN_PER_MTOK: Final = 4.0
+PRICE_OUT_PER_MTOK: Final = 20.0
 
 # Written by hand, not generated from `ModelOutput`: pydantic's schema carries titles and the
 # classes' docstrings, which the spike measured at 208 more input tokens per call. A unit test
