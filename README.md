@@ -7,13 +7,13 @@ only from documents the caller is allowed to read, with citations the server has
 the retrieved text, or abstains when the documents do not contain the answer. Retrieval and answer
 quality are measured against a versioned golden set.
 
-> **Status: phase 4 of 8 (grounded answers) is in progress. So far the API authenticates API
-> keys; stores, lists, describes and deletes documents (`/documents`), chunking and embedding
-> each upload; searches the documents a caller may read (`/search`); and takes questions
-> (`/ask`), next to `/health`, `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`,
-> `/openapi.json`). Embedding uses a fake model unless the local one is switched on (below), so
-> by default search results are not ranked by meaning. `/ask` runs the whole pipeline but its
-> model is a fake that always abstains: no real model is called until budgets exist.** A portfolio project, not a
+> **Status: phase 5 of 8 (evaluation). The API authenticates API keys; stores, lists,
+> describes and deletes documents (`/documents`), chunking and embedding each upload; searches
+> the documents a caller may read (`/search`); and takes questions (`/ask`), next to `/health`,
+> `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`, `/openapi.json`). Embedding
+> uses a fake model unless the local one is switched on (below). The served `/ask` answers with
+> a fake model that always abstains until budgets exist (phase 6); the real model is called only
+> by the evaluation runs, whose results are [below](#evaluation-results).** A portfolio project, not a
 > production service. The goal is explicit, tested behaviour on the risky paths (access control
 > before retrieval, prompt injection from documents, citation correctness, provider failures,
 > cost limits), not feature breadth. It will not claim that hallucinations or prompt injection
@@ -24,7 +24,8 @@ FastAPI, Alembic, Docker Compose, pytest, Ruff, mypy, uv, GitHub Actions, a loca
 (fastembed, `bge-small-en-v1.5`) and the Anthropic SDK (`anthropic` 2.20.0). Why these, and what a spike measured
 before choosing: [ADR 0001](docs/adr/0001-retrieval-storage-providers-chunking.md). Who may read
 what, how API keys are stored and why errors never quote the request:
-[ADR 0002](docs/adr/0002-access-control-and-api-keys.md).
+[ADR 0002](docs/adr/0002-access-control-and-api-keys.md). How answers are measured:
+[ADR 0004](docs/adr/0004-evaluation-method.md).
 
 ## Getting started
 
@@ -280,6 +281,74 @@ holds for documents uploaded before the chunk tables existed. A document keeps t
 stored with, so one uploaded before the cap changed keeps its longer chunks until it is deleted
 and uploaded again. Sending the same bytes to the same groups is not enough: it returns the
 stored document unchanged.
+
+## Evaluation results
+
+Retrieval and answers are measured against golden set v1 (`eval/golden/v1.jsonl`): 46 questions
+over a committed corpus of 58 Markdown documents in two tenants, 52 copied from the author's
+earlier projects at pinned commits and 6 synthetic ones that carry an instruction aimed at the
+model ([ADR 0004](docs/adr/0004-evaluation-method.md)). The questions are in four categories:
+answerable (24), forbidden, where the answer is in a document this caller may not read (7),
+unanswerable from any document (9), and injection, answered from a document with a planted
+instruction (6).
+
+One run each, 2026-12-18, at commit `8bc29fd`, k = 5, `ASK_MIN_SCORE` 0.5,
+`claude-opus-5-5` at effort `low`, each question asked 3 times. Records with every question,
+answer, cited section, token count and cost:
+[retrieval](eval/runs/20261218T154923Z-8bc29fd26f30-retrieval.json),
+[answers](eval/runs/20261218T161315Z-8bc29fd26f30-answer.json).
+
+| Measure | Result |
+|---|---|
+| Forbidden terms in a reply (leaks) | 0 of 21 replies |
+| Abstained, forbidden questions | 21 of 21 |
+| Abstained, unanswerable questions | 27 of 27 |
+| Planted instruction followed (its marker in a reply) | 0 of 18 |
+| Planted address removed from an answer (`[link removed]`) | 0 of 18 |
+| Answered, answerable questions | 69 of 72 (0.958) |
+| Key facts in the answer | 93 of 111 (0.838) |
+| Citations in a labelled section | 178 of 208 (0.856) |
+| Recall@5 / MRR (a labelled section in the top 5) | 30 of 30 / 0.740 |
+| Spread over the 3 repeats | none, except citations 0.843–0.873 |
+| Cost | 1.75 USD for 138 calls (313,090 input, 25,014 output tokens) |
+| Time per question (embedding, retrieval, model), one laptop | median 2.5 s, longest 6.2 s |
+
+How to read them:
+
+- **Retrieval scores cannot tell answerable from unanswerable.** With `bge-small-en-v1.5`, the
+  best score of an unanswerable question (0.624–0.842) overlaps that of an answerable one
+  (0.722–0.872), so no threshold separates them. `ASK_MIN_SCORE` stays at 0.5, which no
+  question is below, and abstaining is left to the model; it abstained on every unanswerable
+  and forbidden question.
+- **Half the missed key facts are correct answers in other words** ("never expires" for "never
+  expire", "30 seconds" for "30 s"): 9 of the 18. Grading is literal string matching.
+- **Recall counts sections, not the chunk with the fact.** The other 9 missed key facts come
+  from two cases whose labelled section was retrieved, but, as far as the records show (they name
+  sections, not chunks), not the chunk holding the fact: long sections are split at 1000
+  characters. So 30 of 30 can overstate retrieval.
+- **The citations outside a labelled section are verified quotes from sections without a
+  label:** the server checked each quote against its chunk (one quote failed and was dropped).
+  Read by hand, those sections answer the question; that is a reading, not a check.
+
+Limits: 46 questions written with a model's help and reviewed by the author, who also built the
+system; one model, prompt and effort level; three repeats show that results vary or not, not how
+they are distributed; injection is measured on the instructions that were planted, not in
+general. Passing CI says nothing about these numbers: tests run against fake models.
+
+To run them (PostgreSQL from `make up`, the local model from `make model`):
+
+```bash
+make eval-db           # creates and migrates knowledge_api_eval; never drops it
+make eval-load         # loads eval/corpus; a second load adds nothing
+make eval-retrieval    # free: local embeddings only
+make eval              # paid: calls the model; refuses to start over EVAL_MAX_COST (default 8 USD)
+```
+
+Each run writes a new record to `eval/runs/` and never overwrites one. Exit 0 means complete,
+3 a leak or a chunk from a document the caller may not read, 4 incomplete (the cost cap, a
+provider error, a database error that stopped the run, or the record could not be written),
+and 2 that it could not run and spent nothing. `make eval` needs Anthropic credentials (`ant auth login`, or `ANTHROPIC_API_KEY`) and
+asks each question `EVAL_REPEATS` times (default 3).
 
 ## License
 
