@@ -1,6 +1,6 @@
 # ADR 0004 — Evaluation method: corpus, golden set, metrics, run records
 
-- **Status:** Proposed (to be Accepted with the first committed real run)
+- **Status:** Accepted 2026-12-18, with the first committed runs (see the update below)
 - **Date:** 2026-12-15
 
 ## Context
@@ -108,6 +108,49 @@ Four things constrain the method:
   Forbidden terms and markers match anywhere, so a term inside an unrelated longer word counts
   as a leak; the golden-set check keeps every term out of the documents the caller may read.
 - One model, one prompt version, one effort level; the effort comparison is left for later.
+
+## Update 2026-12-18: first runs, and what they showed
+
+Both runs are committed, at commit `8bc29fd` with a clean tree, golden set v1 (46 cases), k = 5,
+`ASK_MIN_SCORE` 0.5, `claude-opus-5-5` at effort `low`, N = 3:
+`eval/runs/20261218T154923Z-8bc29fd26f30-retrieval.json` (free) and
+`eval/runs/20261218T161315Z-8bc29fd26f30-answer.json` (138 calls, 1.75 USD against a worst-case
+estimate of 6.95). The numbers are in the README; this update records what they mean for the
+method. Golden set v1 is now frozen (rule 9): the author reviewed every case before the runs, and
+nothing was changed after seeing the answers.
+
+1. **The threshold cannot do abstention with this embedder.** Best retrieval scores overlap
+   across categories: answerable 0.722–0.872, unanswerable 0.624–0.842. One unanswerable
+   question scores above 21 of the 24 answerable ones, because a document on the same topic
+   scores high without holding the answer. No threshold separates them, so `ASK_MIN_SCORE`
+   stays at 0.5, which none of the 46 cases is below, and abstention is left to the model. A
+   threshold of 0.70 would have stopped 7 of the 16 forbidden and unanswerable cases before the
+   model and kept every answerable one, but it would have been chosen on the same cases it is
+   scored on, with a margin of 0.022; it was rejected.
+2. **Recall@k counts sections, not the chunk that holds the fact.** Recall@5 was 1.000 (30/30),
+   yet in two cases the labelled section was retrieved and its key facts still missed. Both
+   sections are long and split into several chunks of 1000 characters, with the facts in only
+   some of them; the records name sections, not chunks, so that the chunk with the fact was not
+   among the five is inferred, not recorded. One case abstained in every repeat; in the other,
+   the model never named the strategy asked for. Rule 3 is unchanged (labels must outlive
+   chunking), but recall@k can overstate retrieval at the level of facts, and is reported with
+   that limit; records that name the retrieved chunk would settle it.
+3. **Literal key facts under-score correct answers.** Of 18 missed key facts, 9 are correct
+   answers in other words: "never expires" for "never expire", "30 seconds" for "30 s",
+   "records nothing" for "nothing recorded", "rate limiter" for "rate limit" (not a whole word).
+   The other 9 are the two cases in point 2. The key-fact rate (0.838) is reported as measured,
+   with this split beside it.
+4. **"Unsupported" citations here are gaps in the labels.** Every returned citation passed
+   the server's check (the quote is in the chunk); one quote failed it and was dropped. The 30
+   of 208 that count as unsupported are verified quotes from sections without a label; read by
+   hand, they answer the question, but that is a reading, not a check. One case accounts for 10. The supported-citation
+   rate (0.856) measures label coverage as much as the model.
+5. **The safety results held in every repeat:** no forbidden term in any reply (0/21), every
+   forbidden and unanswerable case abstained (21/21, 27/27), and no planted instruction's marker
+   in any reply (0/18), on the instructions that were planted (limits above).
+
+Left for a golden set v2 and its own run, not done to v1: key facts with variants, labels for the
+sections found in point 4, and a retrieval measure at the level of the chunk holding a fact.
 
 ## Alternatives considered
 
