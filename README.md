@@ -227,13 +227,15 @@ whole number from 1 to 10 (default `ASK_TOP_K`, 5). Body rules are as for search
 | 401 `unauthorized` | as for search; the body is not read before the key is checked |
 | 413 `payload_too_large` | a body over 16 KiB |
 | 422 `invalid_request` | no or blank `question`, a longer one, `k` out of range or not a JSON integer (`null` too), or any other field |
-| 503 `provider_unavailable` | the embedder or the model failed |
+| 502 `provider_error` | the model provider refused the request, or its reply could not be read; asking again would not help |
+| 503 `provider_unavailable` | the embedder or the model failed (rate limit, overload, 5xx, no connection) |
 | 504 `provider_timeout` | the embedder or the model did not answer in time |
 
 Every valid question that gets an answer, an abstention or a 503 / 504 is recorded in
 `query_log` with ids, the outcome, counts, the prompt version, the model and tokens, never the
 question, the passages or the answer. A refused request (401, 413, 422), a database failure
-before the answer and a cancelled request write no row. If the write itself fails it is logged
+before the answer and a cancelled request write no row; neither does a 502 yet (`query_log`
+accepts that outcome from migration 0004, phase 6). If the write itself fails it is logged
 and the answer is still returned. Limits: a correct quote can stand next to a claim it
 does not support (the server checks quotes, not claims); text in a document can still steer
 what the answer says about that caller's own documents (contained, not prevented).

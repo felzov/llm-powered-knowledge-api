@@ -27,6 +27,8 @@ from knowledge_api.domain.retrieval import RetrievedChunk, RetrievedPassage
 from knowledge_api.providers.errors import (
     ModelOutputError,
     ProviderError,
+    ProviderRejectedError,
+    ProviderReplyError,
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
@@ -426,6 +428,31 @@ def test_a_model_failure_is_an_error_and_is_recorded(
     # The model was asked, and no reply came: a model, but no tokens.
     assert (entry.prompt_version, entry.model_id) == (PROMPT_VERSION, "fake-answer-model-v1")
     assert (entry.input_tokens, entry.output_tokens) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [ProviderRejectedError(), ProviderReplyError()],
+    ids=["rejected", "unreadable-reply"],
+)
+def test_a_refused_request_or_unreadable_reply_is_a_provider_error_not_yet_recorded(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, fault: ProviderError
+) -> None:
+    # 502, not 503: asking again would not help. `query_log` cannot hold the outcome before
+    # migration 0004 (P6 S3), so no row is written for it yet, and the request is not a 500.
+    setup = Setup(monkeypatch, [fault])
+
+    with (
+        caplog.at_level(logging.WARNING, logger=service_module.logger.name),
+        pytest.raises(DomainError) as caught,
+    ):
+        setup.ask()
+
+    assert caught.value.code is ErrorCode.PROVIDER_ERROR
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__
+    assert setup.model.calls == 1
+    assert setup.data.entries == []
+    assert f"the answer model failed ({type(fault).__name__})" in caplog.text
 
 
 @pytest.mark.parametrize(

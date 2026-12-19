@@ -78,6 +78,7 @@ def test_error_code_values_are_stable() -> None:
         "budget_exceeded",
         "provider_unavailable",
         "provider_timeout",
+        "provider_error",
         "not_ready",
         "internal_error",
     }

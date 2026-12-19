@@ -5,15 +5,18 @@ The steps, each of which can end the request:
 1. embed the question (a failure is a 503 / 504, as for search);
 2. retrieve the nearest readable passages; none, or a best score below `min_score`, is
    `insufficient_evidence` without asking the model (ADR 0003, rule 2);
-3. ask the model, which sees the passages as `S1`…`Sk` (rule 4); a provider failure is a 503 /
-   504, a reply outside the schema `invalid_model_output`;
+3. ask the model, which sees the passages as `S1`…`Sk` (rule 4); a provider failure is a 503
+   (unavailable), 504 (timeout) or 502 (the provider refused the request, or its reply could
+   not be read; ADR 0005), a reply outside the schema `invalid_model_output`;
 4. read the stop reason: `max_tokens` is `truncated`, `refusal` is `refused` (rule 7);
 5. keep the citations the server can verify, each once; none left is `no_verified_citation`
    (rule 1); a reply whose status is `insufficient_evidence` abstains whatever it cites;
 6. escape link markup, and replace bare addresses that no cited chunk contains (rule 8);
 7. record the request in `query_log`, ids and counts only (rule 9). The row is written in its
    own transaction after the answer is decided; if the write fails, it is logged and the answer
-   is still returned (PLAN P4-D7). Provider failures are recorded too (P4-D8).
+   is still returned (PLAN P4-D7). Provider failures are recorded too (P4-D8), each under its
+   error code, once `query_log` accepts that code as an outcome: `provider_error` is not
+   recorded until migration 0004 adds it.
 
 What is not recorded: a request that fails on the database before the answer (retrieval), which
 goes up as a 500 with its SQLSTATE in the request log, and could not have written a row either;
@@ -49,11 +52,13 @@ from knowledge_api.domain.errors import DomainError, ErrorCode
 from knowledge_api.domain.links import neutralise_links
 from knowledge_api.domain.principal import Principal
 from knowledge_api.domain.prompt import PROMPT_VERSION, source_id
-from knowledge_api.domain.query_log import ANSWERED, QueryLogEntry
+from knowledge_api.domain.query_log import ANSWERED, OUTCOMES, QueryLogEntry
 from knowledge_api.domain.retrieval import RetrievedPassage
 from knowledge_api.providers.errors import (
     ModelOutputError,
     ProviderError,
+    ProviderRejectedError,
+    ProviderReplyError,
     ProviderTimeoutError,
 )
 from knowledge_api.providers.protocols import (
@@ -68,6 +73,11 @@ from knowledge_api.providers.protocols import (
 from knowledge_api.services.search import checked_query_vector
 
 logger = logging.getLogger(__name__)
+
+# The error codes a provider failure ends a request with.
+_PROVIDER_CODES = frozenset(
+    {ErrorCode.PROVIDER_UNAVAILABLE, ErrorCode.PROVIDER_TIMEOUT, ErrorCode.PROVIDER_ERROR}
+)
 
 
 @dataclass
@@ -106,7 +116,7 @@ class AskService:
         except DomainError as error:
             # Provider failures are recorded, then returned as an error response. Every other
             # failure (a database error, a bug) goes up unrecorded, as the docstring says.
-            if error.code in (ErrorCode.PROVIDER_UNAVAILABLE, ErrorCode.PROVIDER_TIMEOUT):
+            if error.code in _PROVIDER_CODES and error.code.value in OUTCOMES:
                 await self._log(principal, error.code.value, record, started)
             raise
         outcome = ANSWERED if isinstance(result, Answered) else result.reason.value
@@ -182,6 +192,10 @@ class AskService:
         except ProviderTimeoutError:
             logger.warning("the answer model timed out")
             raise DomainError(ErrorCode.PROVIDER_TIMEOUT) from None
+        except (ProviderRejectedError, ProviderReplyError) as error:
+            # Asking again would not help: the request was refused, or the reply was unreadable.
+            logger.warning("the answer model failed (%s)", type(error).__name__)
+            raise DomainError(ErrorCode.PROVIDER_ERROR) from None
         except ProviderError as error:
             logger.warning("the answer model failed (%s)", type(error).__name__)
             raise DomainError(ErrorCode.PROVIDER_UNAVAILABLE) from None

@@ -49,6 +49,9 @@ from knowledge_api.providers.protocols import AnswerModel, AnswerRequest, Embedd
 from knowledge_api.services.ask import AskService
 from knowledge_api.services.search import checked_query_vector
 
+# Not `provider_error` (502) yet: the service writes no `query_log` row for it before
+# migration 0004 (P6 S3), so the ask would pass as unrecorded and the run could exit 0. Until
+# then it stops the run instead.
 _PROVIDER_ERRORS = (ErrorCode.PROVIDER_UNAVAILABLE, ErrorCode.PROVIDER_TIMEOUT)
 
 

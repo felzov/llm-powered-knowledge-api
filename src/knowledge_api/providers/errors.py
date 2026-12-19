@@ -2,7 +2,7 @@
 
 Adapters map SDK exceptions to these once, at the boundary, so services never string-match an
 SDK error. Messages are fixed: provider error bodies can echo the prompt, so they are not copied.
-How each maps to an HTTP response or an abstention is decided in the services (phases 4 and 6).
+How each maps to an HTTP response or an abstention is decided in the services (ADR 0005).
 
 Adapters raise them with `from None`: `raise ProviderUnavailableError() from None`. Raised
 inside an `except` block, an exception otherwise carries the SDK exception as its context (or as
@@ -24,19 +24,52 @@ class ProviderError(Exception):
 
 
 class ProviderTimeoutError(ProviderError):
-    """The attempt ran past its deadline (→ 504 `provider_timeout`, phase 6)."""
+    """The attempt ran past its deadline (→ 504 `provider_timeout`).
+
+    Never retried: the provider may still be working on the first attempt, and billing it.
+    """
 
     message = "provider call timed out"
 
 
 class ProviderUnavailableError(ProviderError):
-    """Rate limited, 5xx or no connection on this attempt (→ 503 `provider_unavailable`).
+    """Worth another attempt: rate limited, overloaded, 5xx or no connection (→ 503).
 
     An adapter makes one attempt (`max_retries=0`); retrying is the job of the wrapper around it
-    (phase 6), which decides from this type whether another attempt is worth it.
+    (phase 6), which decides from this type whether another attempt is worth it. `retry_after`
+    is the wait in seconds the provider asked for, if it named one; the wrapper honours it only
+    when it fits the request's deadline.
     """
 
     message = "provider unavailable"
+
+    def __init__(self, *, retry_after: float | None = None) -> None:
+        super().__init__()
+        if retry_after is not None and not 0 <= retry_after < float("inf"):
+            raise ValueError("retry_after must be a finite number of seconds, at least 0")
+        self.retry_after = retry_after
+
+
+class ProviderRejectedError(ProviderError):
+    """The provider refused this request (400, 401, 403, 404, 413, 422, …): never retried (→ 502).
+
+    The same request would be refused again, and most of these are this server's fault (a key,
+    a model id, a request the API does not accept), so the caller gets `provider_error`, not
+    "try again later".
+    """
+
+    message = "provider rejected the request"
+
+
+class ProviderReplyError(ProviderError):
+    """A 200 the adapter cannot read as a message: not JSON, fields missing, a value the pinned
+    SDK does not know (→ 502, never retried).
+
+    The reply may have been billed and its usage is unknown, so budgets charge its worst case
+    (phase 6). Retrying could buy the same unreadable reply again.
+    """
+
+    message = "provider reply could not be read"
 
 
 class ModelOutputError(ProviderError):

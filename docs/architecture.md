@@ -46,8 +46,8 @@ Every numbered step is a point where the request can stop. Steps 1 and 3 to 6 ar
 (`services/ask.py`, `api/ask.py`); the app's model is a fake that always abstains, so step 5
 never answers there yet, and steps 2 and 7 (budgets) come in phase 6. A valid question writes
 one `query_log` row once its outcome is decided, a 503 / 504 included (ids, outcome, counts,
-prompt version, model, tokens; no text); a refused request, a database failure before the answer
-and a cancelled request write none, and a failed write is logged and the answer still returned.
+prompt version, model, tokens; no text); a refused request, a database failure before the answer,
+a cancelled request and (until migration 0004) a 502 `provider_error` write none, and a failed write is logged and the answer still returned.
 The answer's text has
 its Markdown escaped and bare addresses checked against the cited passages (ADR 0003, rule 8).
 
@@ -81,6 +81,7 @@ sequenceDiagram
 | 3 | A document the caller may not read | Never retrieved: the filter is in the SQL query, not applied after it | Phase 3 |
 | 4 | Nothing close enough | 200 abstained `insufficient_evidence`, no model call | Phase 4 |
 | 5 | Model slow, rate-limited or down | One attempt within a 30 s deadline, then 504 / 503 | Phase 4 (adapter, used only by `make ask-smoke`); bounded retries phase 6 |
+| 5 | Provider refuses the request (4xx other than 408/409/429), or its reply cannot be read | 502 `provider_error`, never retried (ADR 0005) | Phase 6 |
 | 5 | Model refuses, or hits the token cap | 200 abstained `refused` / `truncated` | Phase 4 |
 | 5 | Reply does not match the schema | 200 abstained `invalid_model_output` | Phase 4 |
 | 5 | Model says the sources do not answer it | 200 abstained `insufficient_evidence` | Phase 4 |

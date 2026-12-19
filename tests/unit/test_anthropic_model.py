@@ -29,6 +29,8 @@ from knowledge_api.providers.anthropic_model import (
 from knowledge_api.providers.errors import (
     ModelOutputError,
     ProviderError,
+    ProviderRejectedError,
+    ProviderReplyError,
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
@@ -84,12 +86,16 @@ def message(
     }
 
 
-def replying(status: int, body: Any) -> tuple[Handler, list[httpx2.Request]]:
+def replying(
+    status: int, body: Any, headers: dict[str, str] | None = None
+) -> tuple[Handler, list[httpx2.Request]]:
     seen: list[httpx2.Request] = []
 
     async def handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
-        return httpx2.Response(status, json=body, headers={"request-id": "req_test"})
+        return httpx2.Response(
+            status, json=body, headers={"request-id": "req_test", **(headers or {})}
+        )
 
     return handler, seen
 
@@ -386,16 +392,90 @@ def test_an_end_turn_reply_that_is_not_one_valid_answer_is_invalid_output(
 # --- failures ---
 
 
-@pytest.mark.parametrize("status", [400, 401, 403, 404, 429, 500, 503, 529])
-def test_every_error_status_is_unavailable(status: int, caplog: pytest.LogCaptureFixture) -> None:
-    body = {"type": "error", "error": {"type": "some_error", "message": "m"}}
-    handler, _ = replying(status, body)
+ERROR_BODY = {"type": "error", "error": {"type": "some_error", "message": "m"}}
+
+
+@pytest.mark.parametrize("status", [408, 409, 429, 500, 502, 503, 504, 529])
+def test_a_status_worth_another_attempt_is_unavailable(
+    status: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    handler, seen = replying(status, ERROR_BODY)
 
     with caplog.at_level(logging.WARNING, logger="knowledge_api"):
         error = failure(handler)
 
     assert type(error) is ProviderUnavailableError
+    assert error.retry_after is None
+    # One attempt: the SDK's own retries are off, retrying is the wrapper's job.
+    assert len(seen) == 1
     assert f"status={status} request_id=req_test" in caplog.text
+    assert [r.levelno for r in caplog.records] == [logging.WARNING]
+
+
+@pytest.mark.parametrize("status", [400, 401, 402, 403, 404, 413, 422, 451])
+def test_any_other_error_status_is_a_rejection_logged_as_an_error(
+    status: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    handler, seen = replying(status, ERROR_BODY)
+
+    with caplog.at_level(logging.WARNING, logger="knowledge_api"):
+        error = failure(handler)
+
+    assert type(error) is ProviderRejectedError
+    assert len(seen) == 1
+    assert f"status={status} request_id=req_test" in caplog.text
+    assert [r.levelno for r in caplog.records] == [logging.ERROR]
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({"retry-after": "7"}, 7.0),
+        ({"retry-after": "0.5"}, 0.5),
+        ({"retry-after": "0"}, 0.0),
+        ({"retry-after-ms": "1500"}, 1.5),
+        # The millisecond header is the more precise one, so it wins.
+        ({"retry-after-ms": "250", "retry-after": "9"}, 0.25),
+        # An unreadable millisecond header does not hide a readable one.
+        ({"retry-after-ms": "soon", "retry-after": "3"}, 3.0),
+        ({"retry-after-ms": "-5", "retry-after": "3"}, 3.0),
+        ({"retry-after-ms": "inf", "retry-after": "3"}, 3.0),
+    ],
+)
+@pytest.mark.parametrize("status", [429, 503, 529])
+def test_the_wait_the_provider_asks_for_is_carried(
+    status: int, headers: dict[str, str], expected: float
+) -> None:
+    handler, _ = replying(status, ERROR_BODY, headers)
+
+    error = failure(handler)
+
+    assert isinstance(error, ProviderUnavailableError)
+    assert error.retry_after == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["Wed, 21 Oct 2026 07:28:00 GMT", "-1", "inf", "nan", "soon", ""],
+    ids=["http-date", "negative", "inf", "nan", "word", "empty"],
+)
+def test_a_wait_that_is_not_a_plain_number_of_seconds_is_no_hint(value: str) -> None:
+    # Never a reason to wait for ever, to wait a negative time, or to fail the mapping.
+    handler, _ = replying(503, ERROR_BODY, {"retry-after": value})
+
+    error = failure(handler)
+
+    assert isinstance(error, ProviderUnavailableError)
+    assert error.retry_after is None
+
+
+def test_a_rejection_carries_no_wait_even_if_one_was_sent() -> None:
+    handler, _ = replying(400, ERROR_BODY, {"retry-after": "5"})
+
+    error = failure(handler)
+
+    assert type(error) is ProviderRejectedError
+    assert not hasattr(error, "retry_after")
 
 
 def test_no_connection_is_unavailable() -> None:
@@ -444,13 +524,18 @@ def test_the_deadline_bounds_a_reply_that_never_finishes() -> None:
         "cut-off-json",
     ],
 )
-def test_a_reply_that_is_not_a_message_is_unavailable(response: httpx2.Response) -> None:
+def test_a_reply_that_is_not_a_message_is_a_reply_error(response: httpx2.Response) -> None:
+    calls = 0
+
     async def handler(request: httpx2.Request) -> httpx2.Response:
+        nonlocal calls
+        calls += 1
         return response
 
     error = failure(handler)
 
-    assert type(error) is ProviderUnavailableError
+    assert type(error) is ProviderReplyError
+    assert calls == 1
     assert error.__suppress_context__
 
 
@@ -466,17 +551,18 @@ def test_a_reply_that_is_not_a_message_is_unavailable(response: httpx2.Response)
     ],
     ids=["stop-reason", "block-type", "refusal-category"],
 )
-def test_a_value_the_pinned_sdk_does_not_know_is_unavailable_and_named_by_path(
+def test_a_value_the_pinned_sdk_does_not_know_is_a_reply_error_named_by_path(
     fields: dict[str, Any], path: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     # A known limit (ADR 0003 rule 10): strict validation fails before the stop reason is read,
-    # so the reply is not `invalid_model_output` and its usage is lost.
+    # so the reply is not `invalid_model_output` and its usage is lost (ADR 0005: charged its
+    # worst case, not retried).
     handler, _ = replying(200, message(**fields))
 
     with caplog.at_level(logging.WARNING, logger="knowledge_api"):
         error = failure(handler)
 
-    assert type(error) is ProviderUnavailableError
+    assert type(error) is ProviderReplyError
     assert f"not a valid message: {path}" in caplog.text
 
 
