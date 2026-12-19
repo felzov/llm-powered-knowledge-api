@@ -40,6 +40,7 @@ STATUS_OF: Final[Mapping[ErrorCode, int]] = MappingProxyType(
         ErrorCode.BUDGET_EXCEEDED: status.HTTP_429_TOO_MANY_REQUESTS,
         ErrorCode.PROVIDER_UNAVAILABLE: status.HTTP_503_SERVICE_UNAVAILABLE,
         ErrorCode.PROVIDER_TIMEOUT: status.HTTP_504_GATEWAY_TIMEOUT,
+        ErrorCode.PROVIDER_ERROR: status.HTTP_502_BAD_GATEWAY,
         ErrorCode.NOT_READY: status.HTTP_503_SERVICE_UNAVAILABLE,
         ErrorCode.INTERNAL_ERROR: status.HTTP_500_INTERNAL_SERVER_ERROR,
     }

@@ -17,7 +17,12 @@ from knowledge_api.domain.query_log import QueryLogEntry
 from knowledge_api.eval.budget import Budget, Prices
 from knowledge_api.eval.metrics import ReplyKind, Section, run_failures
 from knowledge_api.eval.schema import GoldenSet, load_golden_set
-from knowledge_api.providers.errors import ProviderTimeoutError
+from knowledge_api.providers.errors import (
+    ProviderError,
+    ProviderRejectedError,
+    ProviderReplyError,
+    ProviderTimeoutError,
+)
 from knowledge_api.providers.fakes import FakeEmbedder
 from knowledge_api.providers.protocols import (
     AnswerRequest,
@@ -68,10 +73,16 @@ class QuotingModel:
 
     model_id = "fake-quoting-model-v1"
 
-    def __init__(self, usage: Usage = USAGE, failures: Sequence[int] = ()) -> None:
+    def __init__(
+        self,
+        usage: Usage = USAGE,
+        failures: Sequence[int] = (),
+        fault: type[ProviderError] = ProviderTimeoutError,
+    ) -> None:
         self.requests: list[AnswerRequest] = []
         self._usage = usage
         self._failures = set(failures)
+        self._fault = fault
 
     @property
     def calls(self) -> int:
@@ -80,7 +91,7 @@ class QuotingModel:
     async def answer(self, request: AnswerRequest) -> ModelReply:
         self.requests.append(request)
         if self.calls in self._failures:
-            raise ProviderTimeoutError
+            raise self._fault()
         first = request.sources[0]
         return ModelReply(
             stop_reason=StopReason.END_TURN,
@@ -313,6 +324,35 @@ def test_a_provider_failure_is_an_error_reply_and_charged_its_worst_case(
         assert first.entry is not None and first.entry.entry.outcome == "provider_timeout"
         assert first.charge is not None and first.charge.usage is None
         assert first.charge.cost == first.charge.estimate
+
+    run_with_engine(settings, body)
+
+
+@pytest.mark.parametrize(
+    "fault", [ProviderRejectedError, ProviderReplyError], ids=["rejected", "unreadable-reply"]
+)
+def test_a_502_provider_error_stops_the_run_until_query_log_can_record_it(
+    settings: Settings, fault: type[ProviderError]
+) -> None:
+    # Without a `query_log` row the ask would count as unrecorded, not as a provider error, and
+    # a run where every call is refused could exit 0 (P6 S1 review). Stopping is loud: exit 4.
+    async def body(engine: AsyncEngine) -> None:
+        passes = await loaded(engine)
+        model = QuotingModel(failures=[2], fault=fault)
+
+        with pytest.raises(RunAbortedError) as raised:
+            await answers(engine, passes, model, repeats=1)
+
+        error = raised.value
+        assert error.case_id == passes[1].case.id
+        assert "(DomainError)" in str(error)
+        run = error.run
+        assert not run.complete
+        stopped = run.asks[-1]
+        assert stopped.aborted and stopped.reply is None
+        # Paid for (it may have been billed), so kept with its worst-case charge.
+        assert stopped.charge is not None and stopped.charge.cost == stopped.charge.estimate
+        assert model.calls == 2
 
     run_with_engine(settings, body)
 

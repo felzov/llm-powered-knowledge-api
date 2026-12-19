@@ -67,7 +67,7 @@ def test_the_ask_route_is_described_for_the_generated_documentation() -> None:
         "maximum": 10,
         "title": "K",
     }
-    assert {"200", "401", "413", "422", "503", "504"} <= set(operation["responses"])
+    assert {"200", "401", "413", "422", "502", "503", "504"} <= set(operation["responses"])
     schemas = document["components"]["schemas"]
     assert set(schemas["Answered"]["properties"]) == {"status", "text", "citations"}
     assert set(schemas["Abstained"]["properties"]) == {"status", "reason"}

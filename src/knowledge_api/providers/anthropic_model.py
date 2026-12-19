@@ -15,15 +15,18 @@ control), no `temperature` (refused by the API). What comes back is read in this
    Anything else is `ModelOutputError`. Both carry the billed usage.
 
 A value the pinned SDK does not know yet (a new stop reason, content block type or refusal
-category) never gets that far: replies are validated strictly, so it is
-`provider_unavailable`, and its usage is lost (phase 6 has to count such replies). The fields
-that failed are logged by path, without their values.
+category) never gets that far: replies are validated strictly, so it is `ProviderReplyError`,
+and its usage is lost (budgets charge it its worst case). The fields that failed are logged by
+path, without their values.
 
-Failures are mapped once, here, to `ProviderError` (`errors.py`), always `from None`: an SDK
-exception's text can hold part of the request, and a chained one would be printed with any
-traceback. The SDK's own retries are off (`max_retries=0`, the wrapper in phase 6 decides), and
-one deadline bounds the whole call, connection and slow replies included, because the SDK's
-timeout applies to each network step and its default is 10 minutes.
+Failures are mapped once, here, to `ProviderError` (`errors.py`, ADR 0005): a status worth
+another attempt (408, 409, 429, 5xx) or no connection is `ProviderUnavailableError`, with the
+wait the provider asked for; any other status is `ProviderRejectedError`; a 200 that is not a
+readable message is `ProviderReplyError`; a timeout is `ProviderTimeoutError`. Always
+`from None`: an SDK exception's text can hold part of the request, and a chained one would be
+printed with any traceback. The SDK's own retries are off (`max_retries=0`, the wrapper in
+phase 6 decides), and one deadline bounds the whole call, connection and slow replies included,
+because the SDK's timeout applies to each network step and its default is 10 minutes.
 
 The SDK logs every request in full at DEBUG ("Request options", the prompt included) whenever
 its `anthropic` logger has DEBUG on: with `ANTHROPIC_LOG=debug`, or when the root logger is at
@@ -47,6 +50,8 @@ Until budgets exist (phase 6) this adapter is never used by the app (PLAN P4-D5)
 
 import asyncio
 import logging
+import math
+from collections.abc import Mapping
 from typing import Any, Final
 
 import anthropic
@@ -56,6 +61,9 @@ from pydantic import ValidationError
 from knowledge_api.domain.prompt import build_prompt
 from knowledge_api.providers.errors import (
     ModelOutputError,
+    ProviderError,
+    ProviderRejectedError,
+    ProviderReplyError,
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
@@ -183,20 +191,13 @@ class AnthropicAnswerModel:
             logger.warning("answer model call timed out (SDK timeout %.1f s)", self._timeout_s)
             raise ProviderTimeoutError() from None
         except anthropic.APIStatusError as error:
-            # 429, 5xx and every other status: one type until the wrapper (phase 6) tells them
-            # apart. The status and the request id say what happened; the body is never logged.
-            logger.warning(
-                "answer model call failed: %s status=%d request_id=%s",
-                type(error).__name__,
-                error.status_code,
-                error.request_id,
-            )
-            raise ProviderUnavailableError() from None
+            # The status and the request id say what happened; the body is never logged.
+            raise _status_error(error) from None
         except anthropic.APIResponseValidationError as error:
             # A reply the pinned SDK cannot read as a `Message`: a value it does not know yet, or
             # missing fields. Where it failed, never what it said.
             logger.warning("answer model reply is not a valid message: %s", _failed_fields(error))
-            raise ProviderUnavailableError() from None
+            raise ProviderReplyError() from None
         except anthropic.AnthropicError as error:
             # No connection, or an SDK error of a kind not listed above.
             logger.warning("answer model call failed: %s", type(error).__name__)
@@ -205,8 +206,56 @@ class AnthropicAnswerModel:
             # A 200 whose body is not JSON (a proxy page, an empty or cut-off body): the SDK
             # parses it outside its own error types.
             logger.warning("answer model reply is not JSON: %s", type(error).__name__)
-            raise ProviderUnavailableError() from None
+            raise ProviderReplyError() from None
         return _reply(message)
+
+
+# Statuses worth another attempt, as the SDK's own retry rule has them: request timeout, lock
+# conflict, rate limit, and every 5xx (529 is "overloaded"). Any other status is a refusal of
+# this request that would come back the same.
+_RETRYABLE_STATUSES: Final = frozenset({408, 409, 429})
+
+
+def _status_error(error: anthropic.APIStatusError) -> ProviderError:
+    status = error.status_code
+    if status in _RETRYABLE_STATUSES or status >= 500:
+        retry_after = _retry_after(error.response.headers)
+        logger.warning(
+            "answer model call failed: %s status=%d request_id=%s retry_after=%s",
+            type(error).__name__,
+            status,
+            error.request_id,
+            retry_after,
+        )
+        return ProviderUnavailableError(retry_after=retry_after)
+    # ERROR, not WARNING: a refused request is usually this server's fault (a key, a model id, a
+    # request shape the API does not accept), and every later request will be refused too.
+    logger.error(
+        "answer model rejected the request: %s status=%d request_id=%s",
+        type(error).__name__,
+        status,
+        error.request_id,
+    )
+    return ProviderRejectedError()
+
+
+def _retry_after(headers: Mapping[str, str]) -> float | None:
+    """The wait the provider asked for, in seconds: `retry-after-ms`, else `retry-after`.
+
+    Only a number counts; an HTTP date, a negative, infinite or unreadable value is None (no
+    hint), so a header can never make the wrapper wait for ever or fail.
+    """
+    for name, scale in (("retry-after-ms", 1000.0), ("retry-after", 1.0)):
+        value = headers.get(name)
+        if value is None:
+            continue
+        try:
+            seconds = float(value) / scale
+        except ValueError:
+            continue
+        if math.isfinite(seconds) and seconds >= 0:
+            return seconds
+    return None
 
 
 def _failed_fields(error: anthropic.APIResponseValidationError) -> str:
@@ -226,7 +275,7 @@ def _reply(message: Message) -> ModelReply:
         )
     except ValueError:
         logger.warning("answer model reply reports negative token counts")
-        raise ProviderUnavailableError() from None
+        raise ProviderReplyError() from None
     stop_reason = message.stop_reason
     if stop_reason == "max_tokens":
         return ModelReply(stop_reason=StopReason.MAX_TOKENS, usage=usage, output=None)
