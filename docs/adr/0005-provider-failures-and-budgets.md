@@ -1,0 +1,99 @@
+# ADR 0005 — Provider failures, retries and cost budgets
+
+- **Status:** Proposed
+- **Date:** 2026-12-18
+
+## Context
+
+Until now the served app has answered every question with a fake model that always abstains
+(PLAN P4-D5), because a real model call costs money and nothing bounded what the API could
+spend. The adapter (ADR 0003, rule 10) makes one bounded attempt and maps every failure to one
+of two errors: a timeout (504) or `provider_unavailable` (503). That is not enough to put the
+real model behind the API:
+
+1. **Not every failure is worth repeating.** A rate limit or an overloaded server may pass in a
+   second; a request the provider refuses (a bad key, a model id it does not know, a request it
+   cannot accept) will be refused again, and telling the caller "try again later" is wrong.
+2. **A timed-out call may still be running and billed.** Repeating it can pay twice for one
+   question.
+3. **Some replies are billed but cannot be read.** A 200 the pinned SDK cannot parse (a value
+   it does not know yet, a cut-off body) carries no usage the server can trust.
+4. **Nothing limits spend per tenant.** One caller in a loop can spend without bound; the eval
+   has its own cap (`EVAL_MAX_COST`, ADR 0004), the API has none.
+
+What was measured (ADR 0004, first runs): a question takes 2.5 s at the median and 6.2 s at
+most, a reply used at most 536 output tokens, and the worst-case estimate was about 4× the
+actual cost.
+
+## Decision
+
+1. **Four provider failures, told apart by type** (`providers/errors.py`), each mapped once in
+   the adapter and never chained to the SDK's exception (`from None`, as before):
+
+   | Failure | Type | Response | Retried |
+   |---|---|---|---|
+   | 408, 409, 429, any 5xx (529 included), no connection | `ProviderUnavailableError(retry_after)` | 503 `provider_unavailable` | yes (rule 2) |
+   | any other status (400, 401, 403, 404, 413, 422, …) | `ProviderRejectedError` | 502 `provider_error` | never |
+   | a 200 that is not a readable message | `ProviderReplyError` | 502 `provider_error` | never |
+   | past the deadline | `ProviderTimeoutError` | 504 `provider_timeout` | never |
+
+   The retryable statuses are the ones the SDK itself retries; its `x-should-retry` header is
+   not read. `retry_after` is the provider's `retry-after-ms`, else `retry-after`, in seconds;
+   an HTTP date, a negative, infinite or unreadable value counts as no hint. A rejection is
+   logged at ERROR with its status and request id: it is most often this server's fault (key,
+   model id, request shape), and every later request will fail the same way. This replaces ADR
+   0003 rule 10's "any error status … → `provider_unavailable`".
+2. **Bounded retries around the adapter** (`providers/retrying.py`, P6 S2): at most
+   `ASK_MAX_ATTEMPTS` attempts (3), full-jitter backoff (base 0.5 s, cap 4 s; assumptions), the
+   whole call inside one deadline `ASK_DEADLINE_S` (60 s), which must be at least the adapter's
+   per-attempt timeout. A `retry_after` that does not fit the time left ends the call at once
+   with 503 instead of waiting.
+3. **A worst-case price is reserved before every attempt** (P6 S3, S4): input characters ÷ 2
+   plus `MAX_TOKENS` output tokens, at list prices, in integer micro-USD (`domain/cost.py`,
+   shared with the eval's cap). The reservation is one conditional `UPDATE` on the tenant's row
+   in `tenant_budgets` for the current calendar month (UTC): it succeeds only if spent +
+   reserved + this estimate stays within the limit. No row, or no room, is 429
+   `budget_exceeded`, and the provider is not called. A question below the retrieval threshold
+   reserves nothing.
+4. **Every attempt is settled in its own transaction, also when cancelled**: the reservation is
+   released and the actual cost is added to `spent`, with one `usage_ledger` row per attempt.
+   The actual cost is the reported usage; a timeout or an unreadable reply is charged its
+   worst case (it may have been billed, and its usage is unknown); a rejected request is
+   charged nothing.
+5. **Answer calls only.** The local embedder costs nothing per call and ingest is bounded by
+   size (1 MiB, 200 chunks), so neither is budgeted; the ledger's `kind` column leaves room for
+   a paid embedder. The embedder is not retried.
+6. **The model's cost settings stay constants** next to `MODEL_ID` (`MAX_TOKENS`, `EFFORT`,
+   prices): they are part of what the model is asked and of every eval record, not deployment
+   settings.
+
+## Consequences
+
+- A caller can tell "try again" (503, 504) from "this will not work" (502) and "you have spent
+  your budget" (429). The log says which status and request id stood behind a 502 or 503.
+- A timeout is never retried, so a slow provider costs a caller one 504 rather than three
+  billed attempts; the price is that a one-off slow reply is not given a second chance.
+- Reserving the worst case per attempt is pessimistic (about 4× the measured cost): a tenant
+  near its limit is refused a question it could have afforded. The estimate is the price of
+  never overspending without knowing the reply in advance.
+- If the process dies between reserving and settling, the reservation stays until the month
+  ends (fail closed). `make budget` can reset a tenant's row.
+- Until migration 0004 (P6 S3) `query_log` cannot hold the outcome `provider_error`: a 502 is
+  logged but writes no row, and in an eval run it stops the run (exit 4) rather than pass as
+  an unrecorded ask.
+- The SDK still validates replies strictly, so a new value in the API (a stop reason, a block
+  type) is a 502 until the SDK is upgraded; ADR 0003 accepted that, and budgets now charge it.
+
+## Alternatives considered
+
+- **One error type with the status attached**, the wrapper deciding from the number: every
+  caller of the adapter would have to repeat the rule; one type per decision keeps the rule in
+  the adapter, where the SDK's errors are known.
+- **The SDK's own retries** (`max_retries`): its backoff and deadline are its own, a retry
+  would happen inside one attempt's timeout, and no budget could be reserved per attempt.
+- **Retrying a timeout**: the first attempt may still be running and billed; a retry doubles
+  spend for the slowest questions, which are the most expensive ones.
+- **A ledger summed per request instead of a counter**: correct, but two concurrent requests
+  could each read the same sum and both pass; a conditional `UPDATE` on one row serialises them
+  in the database without an explicit lock.
+- **A circuit breaker or a fallback model**: no measured need yet (D6); out of scope.
