@@ -62,6 +62,13 @@ class Settings(BaseSettings):
     ask_min_score: float = Field(default=0.5, ge=-1.0, le=1.0)
     # How many passages the model sees when a request does not say (at most 10).
     ask_top_k: int = Field(default=5, ge=1, le=ASK_K_MAX)
+    # One answer, every attempt and wait included (ADR 0005, rule 2). An assumption: the eval's
+    # longest question took 6.2 s, one attempt may take up to 30 s. It must be at least that
+    # per-attempt timeout, which is checked where the model is built (`RetryingAnswerModel`).
+    ask_deadline_s: float = Field(default=60.0, gt=0, allow_inf_nan=False)
+    # Attempts per answer, the first included; only a provider that is unavailable is retried.
+    # Each attempt reserves budget of its own (phase 6).
+    ask_max_attempts: int = Field(default=3, ge=1)
 
     # `make eval` (a paid answer run): the most it may spend, in USD at list prices. The run
     # refuses to start when its worst case is over this, and stops before a call that could

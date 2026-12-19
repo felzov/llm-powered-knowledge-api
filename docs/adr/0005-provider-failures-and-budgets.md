@@ -46,8 +46,10 @@ actual cost.
 2. **Bounded retries around the adapter** (`providers/retrying.py`, P6 S2): at most
    `ASK_MAX_ATTEMPTS` attempts (3), full-jitter backoff (base 0.5 s, cap 4 s; assumptions), the
    whole call inside one deadline `ASK_DEADLINE_S` (60 s), which must be at least the adapter's
-   per-attempt timeout. A `retry_after` that does not fit the time left ends the call at once
-   with 503 instead of waiting.
+   per-attempt timeout (checked where the wrapper is built). The provider's `retry_after`
+   replaces the backoff. Another attempt starts only if the wait and one whole attempt's
+   timeout both fit in the time left; otherwise the call ends at once with the provider's 503,
+   rather than start an attempt the deadline would cut short (a 504 later, maybe billed).
 3. **A worst-case price is reserved before every attempt** (P6 S3, S4): input characters ÷ 2
    plus `MAX_TOKENS` output tokens, at list prices, in integer micro-USD (`domain/cost.py`,
    shared with the eval's cap). The reservation is one conditional `UPDATE` on the tenant's row
@@ -73,6 +75,12 @@ actual cost.
   your budget" (429). The log says which status and request id stood behind a 502 or 503.
 - A timeout is never retried, so a slow provider costs a caller one 504 rather than three
   billed attempts; the price is that a one-off slow reply is not given a second chance.
+- A lost connection is retried, as the SDK itself would. If it dropped after the request
+  reached the provider, that attempt may have been billed, so a retry can pay twice for one
+  question; from phase 6's budgets on, each attempt is reserved and charged on its own.
+- Keeping one whole attempt's time in hand means a failure that came late gets no retry: with
+  the defaults (60 s, 30 s per attempt), quick failures get all three attempts, and one that
+  took more than about 30 s ends in an immediate 503.
 - Reserving the worst case per attempt is pessimistic (about 4× the measured cost): a tenant
   near its limit is refused a question it could have afforded. The estimate is the price of
   never overspending without knowing the reply in advance.
