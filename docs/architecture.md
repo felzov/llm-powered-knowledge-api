@@ -45,9 +45,10 @@ flowchart LR
 Every numbered step is a point where the request can stop. Steps 1 and 3 to 6 are built
 (`services/ask.py`, `api/ask.py`); the app's model is a fake that always abstains, so step 5
 never answers there yet, and steps 2 and 7 (budgets) come in phase 6. A valid question writes
-one `query_log` row once its outcome is decided, a 503 / 504 included (ids, outcome, counts,
-prompt version, model, tokens; no text); a refused request, a database failure before the answer,
-a cancelled request and (until migration 0004) a 502 `provider_error` write none, and a failed write is logged and the answer still returned.
+one `query_log` row once its outcome is decided, a 502 / 503 / 504 included (ids, outcome,
+counts, prompt version, model, tokens; no text); a refused request, a database failure before
+the answer and a cancelled request write none, and a failed write is logged and the answer still
+returned.
 The answer's text has
 its Markdown escaped and bare addresses checked against the cited passages (ADR 0003, rule 8).
 

@@ -85,10 +85,14 @@ actual cost.
   near its limit is refused a question it could have afforded. The estimate is the price of
   never overspending without knowing the reply in advance.
 - If the process dies between reserving and settling, the reservation stays until the month
-  ends (fail closed). `make budget` can reset a tenant's row.
-- Until migration 0004 (P6 S3) `query_log` cannot hold the outcome `provider_error`: a 502 is
-  logged but writes no row, and in an eval run it stops the run (exit 4) rather than pass as
-  an unrecorded ask.
+  ends (fail closed). `make budget … RELEASE=1` clears a tenant's reservations; it is safe only
+  while the API is stopped, since a call settling afterwards would release an amount no longer
+  reserved (the table's CHECK refuses it).
+- Each month needs its own `tenant_budgets` row, set by an operator (`make budget`); on the
+  first of a month every tenant is refused until it is (decided 2026-12-20: no automatic
+  carry-over).
+- `spent` can end above the limit: a reply can cost more than its estimate, and what it cost is
+  recorded. Only reserving checks the limit.
 - The SDK still validates replies strictly, so a new value in the API (a stop reason, a block
   type) is a 502 until the SDK is upgraded; ADR 0003 accepted that, and budgets now charge it.
 

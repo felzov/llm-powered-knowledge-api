@@ -231,14 +231,26 @@ whole number from 1 to 10 (default `ASK_TOP_K`, 5). Body rules are as for search
 | 503 `provider_unavailable` | the embedder or the model failed (rate limit, overload, 5xx, no connection) |
 | 504 `provider_timeout` | the embedder or the model did not answer in time |
 
-Every valid question that gets an answer, an abstention or a 503 / 504 is recorded in
+Every valid question that gets an answer, an abstention or a 502 / 503 / 504 is recorded in
 `query_log` with ids, the outcome, counts, the prompt version, the model and tokens, never the
 question, the passages or the answer. A refused request (401, 413, 422), a database failure
-before the answer and a cancelled request write no row; neither does a 502 yet (`query_log`
-accepts that outcome from migration 0004, phase 6). If the write itself fails it is logged
+before the answer and a cancelled request write no row. If the write itself fails it is logged
 and the answer is still returned. Limits: a correct quote can stand next to a claim it
 does not support (the server checks quotes, not claims); text in a document can still steer
 what the answer says about that caller's own documents (contained, not prevented).
+
+Budgets for answer calls (ADR 0005) are stored per tenant and calendar month (UTC) in
+whole micro-USD. `/ask` does not check them yet (phase 6, next slice); the table and the
+command that sets a limit exist:
+
+```bash
+make budget TENANT=acme LIMIT_USD=5      # this month's limit; what was spent is kept
+make budget TENANT=acme LIMIT_USD=5 RELEASE=1   # also clear reservations left by a crash
+```
+
+The tenant must exist (`make seed`). Each month needs its own row: once budgets are enforced, a
+tenant without one gets 429 `budget_exceeded`. `RELEASE=1` is for a process that died between
+reserving and settling; run it only while the API is stopped.
 
 ## Embedding with the local model
 
