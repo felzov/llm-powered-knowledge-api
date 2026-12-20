@@ -435,11 +435,10 @@ def test_a_model_failure_is_an_error_and_is_recorded(
     [ProviderRejectedError(), ProviderReplyError()],
     ids=["rejected", "unreadable-reply"],
 )
-def test_a_refused_request_or_unreadable_reply_is_a_provider_error_not_yet_recorded(
+def test_a_refused_request_or_unreadable_reply_is_a_recorded_provider_error(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, fault: ProviderError
 ) -> None:
-    # 502, not 503: asking again would not help. `query_log` cannot hold the outcome before
-    # migration 0004 (P6 S3), so no row is written for it yet, and the request is not a 500.
+    # 502, not 503: asking again would not help. Recorded like the other provider errors.
     setup = Setup(monkeypatch, [fault])
 
     with (
@@ -451,7 +450,13 @@ def test_a_refused_request_or_unreadable_reply_is_a_provider_error_not_yet_recor
     assert caught.value.code is ErrorCode.PROVIDER_ERROR
     assert caught.value.__cause__ is None and caught.value.__suppress_context__
     assert setup.model.calls == 1
-    assert setup.data.entries == []
+    assert setup.entry.outcome == "provider_error"
+    assert setup.entry.retrieved_chunk_ids == ids(FOUND)
+    assert (setup.entry.prompt_version, setup.entry.model_id) == (
+        PROMPT_VERSION,
+        "fake-answer-model-v1",
+    )
+    assert (setup.entry.input_tokens, setup.entry.output_tokens) == (None, None)
     assert f"the answer model failed ({type(fault).__name__})" in caplog.text
 
 

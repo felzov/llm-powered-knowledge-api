@@ -331,28 +331,25 @@ def test_a_provider_failure_is_an_error_reply_and_charged_its_worst_case(
 @pytest.mark.parametrize(
     "fault", [ProviderRejectedError, ProviderReplyError], ids=["rejected", "unreadable-reply"]
 )
-def test_a_502_provider_error_stops_the_run_until_query_log_can_record_it(
+def test_a_502_provider_error_is_a_recorded_error_reply_and_the_run_goes_on(
     settings: Settings, fault: type[ProviderError]
 ) -> None:
-    # Without a `query_log` row the ask would count as unrecorded, not as a provider error, and
-    # a run where every call is refused could exit 0 (P6 S1 review). Stopping is loud: exit 4.
+    # Migration 0004 lets `query_log` hold `provider_error`, so a 502 is scored like a 503 / 504
+    # (an error reply, exit 4) instead of stopping the run (P6 S1 carry-forward).
     async def body(engine: AsyncEngine) -> None:
         passes = await loaded(engine)
         model = QuotingModel(failures=[2], fault=fault)
 
-        with pytest.raises(RunAbortedError) as raised:
-            await answers(engine, passes, model, repeats=1)
+        run = await answers(engine, passes, model, repeats=1)
 
-        error = raised.value
-        assert error.case_id == passes[1].case.id
-        assert "(DomainError)" in str(error)
-        run = error.run
-        assert not run.complete
-        stopped = run.asks[-1]
-        assert stopped.aborted and stopped.reply is None
-        # Paid for (it may have been billed), so kept with its worst-case charge.
-        assert stopped.charge is not None and stopped.charge.cost == stopped.charge.estimate
-        assert model.calls == 2
+        assert run.complete and run.unrecorded == 0
+        failed = run.asks[1]
+        assert failed.case_id == passes[1].case.id
+        assert failed.reply is not None and failed.reply.kind is ReplyKind.ERROR
+        assert failed.entry is not None and failed.entry.entry.outcome == "provider_error"
+        # The eval's own guard charges every failure without usage its worst case.
+        assert failed.charge is not None and failed.charge.cost == failed.charge.estimate
+        assert model.calls == len(passes)
 
     run_with_engine(settings, body)
 

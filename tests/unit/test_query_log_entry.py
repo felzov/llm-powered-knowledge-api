@@ -9,10 +9,13 @@ from uuid import uuid4
 import pytest
 
 from knowledge_api.domain.answers import ReasonCode
+from knowledge_api.domain.cost import USAGE_KINDS
 from knowledge_api.domain.query_log import ANSWERED, OUTCOMES, QueryLogEntry
 from knowledge_api.domain.retrieval import RetrievedChunk, RetrievedPassage
 
-MIGRATION = Path(__file__).parents[2] / "migrations/versions/0003_create_query_log.py"
+MIGRATION = (
+    Path(__file__).parents[2] / "migrations/versions/0004_create_budgets_and_usage_ledger.py"
+)
 FOUND = (uuid4(), uuid4(), uuid4())
 CANARY = "CANARY-passage-1f9a"
 
@@ -34,19 +37,39 @@ def entry(**changes: Any) -> QueryLogEntry:
     return replace(answered, **changes)
 
 
-def test_the_migration_checks_the_same_outcomes_as_the_code() -> None:
-    spec = importlib.util.spec_from_file_location("migration_0003", MIGRATION)
+def load_migration() -> Any:
+    # The newest migration that sets the outcome list (0004 widened 0003's).
+    spec = importlib.util.spec_from_file_location("migration_0004", MIGRATION)
     assert spec is not None and spec.loader is not None
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
+    return migration
+
+
+def test_the_migration_checks_the_same_outcomes_as_the_code() -> None:
+    migration = load_migration()
 
     assert set(migration.OUTCOMES) == OUTCOMES
     assert len(migration.OUTCOMES) == len(OUTCOMES)
 
 
-def test_every_reason_and_the_two_provider_errors_are_outcomes() -> None:
+def test_the_migration_checks_the_same_usage_kinds_as_the_code() -> None:
+    # Migration 0004 also writes out the ledger's kinds (`domain/cost.py`).
+    migration = load_migration()
+
+    assert set(migration.USAGE_KINDS) == USAGE_KINDS
+    assert len(migration.USAGE_KINDS) == len(USAGE_KINDS)
+
+
+def test_every_reason_the_provider_errors_and_the_budget_are_outcomes() -> None:
     assert {reason.value for reason in ReasonCode} < OUTCOMES
-    assert {"answered", "provider_unavailable", "provider_timeout"} < OUTCOMES
+    assert {
+        "answered",
+        "provider_unavailable",
+        "provider_timeout",
+        "provider_error",
+        "budget_exceeded",
+    } < OUTCOMES
 
 
 @pytest.mark.parametrize(

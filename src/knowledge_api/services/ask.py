@@ -14,9 +14,8 @@ The steps, each of which can end the request:
 6. escape link markup, and replace bare addresses that no cited chunk contains (rule 8);
 7. record the request in `query_log`, ids and counts only (rule 9). The row is written in its
    own transaction after the answer is decided; if the write fails, it is logged and the answer
-   is still returned (PLAN P4-D7). Provider failures are recorded too (P4-D8), each under its
-   error code, once `query_log` accepts that code as an outcome: `provider_error` is not
-   recorded until migration 0004 adds it.
+   is still returned (PLAN P4-D7). Provider failures (502, 503, 504) are recorded too (P4-D8),
+   each under its error code.
 
 What is not recorded: a request that fails on the database before the answer (retrieval), which
 goes up as a 500 with its SQLSTATE in the request log, and could not have written a row either;
@@ -115,7 +114,9 @@ class AskService:
             result = await self._answer(principal, question, k, record)
         except DomainError as error:
             # Provider failures are recorded, then returned as an error response. Every other
-            # failure (a database error, a bug) goes up unrecorded, as the docstring says.
+            # failure (a database error, a bug) goes up unrecorded, as the docstring says. Every
+            # provider code is an outcome since migration 0004; the second test stays so that a
+            # code added later without one is not written (the entry would refuse it).
             if error.code in _PROVIDER_CODES and error.code.value in OUTCOMES:
                 await self._log(principal, error.code.value, record, started)
             raise

@@ -328,8 +328,7 @@ def test_a_refused_request_or_unreadable_reply_is_a_502_provider_error(
     assert response.status_code == 502
     assert response.json() == envelope(ErrorCode.PROVIDER_ERROR)
     assert model.calls == 1
-    # Not recorded until migration 0004 lets `query_log` hold the outcome (P6 S3).
-    assert logged == []
+    assert logged == ["provider_error"]
     assert QUESTION_CANARY not in captured_log_text(caplog)
 
 

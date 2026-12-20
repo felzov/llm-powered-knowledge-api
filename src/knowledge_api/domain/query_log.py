@@ -14,14 +14,17 @@ from knowledge_api.domain.errors import ErrorCode
 
 ANSWERED: Final = "answered"
 
-# Every outcome a row can have: an answer, an abstention's reason, or the provider error that
-# ended the request. Migration 0003 checks the column against the same list.
+# Every outcome a row can have: an answer, an abstention's reason, the provider error that
+# ended the request, or a budget that did not allow the call. Migration 0004 checks the column
+# against the same list.
 OUTCOMES: Final = frozenset(
     {
         ANSWERED,
         *(reason.value for reason in ReasonCode),
         ErrorCode.PROVIDER_UNAVAILABLE.value,
         ErrorCode.PROVIDER_TIMEOUT.value,
+        ErrorCode.PROVIDER_ERROR.value,
+        ErrorCode.BUDGET_EXCEEDED.value,
     }
 )
 
