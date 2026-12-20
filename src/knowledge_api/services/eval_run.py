@@ -199,7 +199,9 @@ async def run_answers(
     if not budget.allows(estimate):
         raise RunRefusedError(estimate, budget.cap)
 
-    service = AskService(engine, embedder, BudgetedModel(model, budget), min_score=min_score)
+    # The run's own cap, one attempt per ask; never a tenant budget or retries (PLAN P6 non-goal).
+    budgeted = BudgetedModel(model, budget)
+    service = AskService(engine, embedder, lambda principal: budgeted, min_score=min_score)
     results: list[CaseResult] = []
     asks: list[AskOutcome] = []
     complete = True

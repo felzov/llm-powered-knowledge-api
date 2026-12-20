@@ -41,8 +41,9 @@ class QueryLogEntry:
     cited_chunk_ids: tuple[UUID, ...]
     # Citations the model gave that failed verification.
     rejected_citations: int
-    # Set when the model was asked, None when the request ended before (no evidence, or the
-    # question could not be embedded).
+    # Set once the request got as far as the model: asked, or refused by the budget just before
+    # (`budget_exceeded`: which model was refused). None when it ended earlier (no evidence, or
+    # the question could not be embedded).
     prompt_version: str | None
     model_id: str | None
     latency_ms: int

@@ -5,11 +5,13 @@ import asyncio
 import logging
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
 from knowledge_api import main
 from knowledge_api.config import Settings
+from knowledge_api.domain.principal import Principal
 from knowledge_api.main import create_app_from_settings
 from knowledge_api.providers.errors import ProviderUnavailableError
 from knowledge_api.providers.fakes import AbstainingAnswerModel, FakeEmbedder
@@ -105,6 +107,8 @@ def test_the_served_app_answers_with_the_abstaining_model_and_says_so(
     with caplog.at_level(logging.WARNING, logger="knowledge_api"):
         service, top_k = asyncio.run(scenario())
 
-    assert type(service._model) is AbstainingAnswerModel
+    # Whatever caller asks, the model built for the request is the abstaining fake.
+    caller = Principal(id=uuid4(), tenant_id=uuid4(), group_ids=frozenset({uuid4()}))
+    assert type(service._model_for(caller)) is AbstainingAnswerModel
     assert (service._min_score, top_k) == (0.7, 3)
     assert "answering with the abstaining fake model: /ask never answers yet" in caplog.text

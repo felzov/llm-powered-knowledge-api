@@ -141,7 +141,11 @@ def _set_state(
         max_chunks_per_document=limits.max_chunks_per_document,
     )
     app.state.search = SearchService(engine, embedder)
-    app.state.ask = AskService(engine, embedder, answer_model, min_score=limits.ask_min_score)
+    # The same model for every caller, without a budget: the served model never makes a paid
+    # call (`AbstainingAnswerModel`) until S5 composes retry and budget around the real one.
+    app.state.ask = AskService(
+        engine, embedder, lambda principal: answer_model, min_score=limits.ask_min_score
+    )
     app.state.ask_top_k = limits.ask_top_k
 
 

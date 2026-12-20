@@ -33,9 +33,17 @@ from knowledge_api.providers.errors import (
     ProviderUnavailableError,
 )
 from knowledge_api.providers.fakes import FakeAnswerModel, FakeEmbedder
-from knowledge_api.providers.protocols import ModelOutput, ModelReply, StopReason, Usage
+from knowledge_api.providers.protocols import (
+    AnswerModel,
+    AnswerRequest,
+    ModelOutput,
+    ModelReply,
+    StopReason,
+    Usage,
+)
 from knowledge_api.services import ask as service_module
 from knowledge_api.services.ask import AskService
+from knowledge_api.services.budget import BudgetExceededError
 
 CANARY = "CANARY-question-5e21"
 PRINCIPAL = Principal(id=uuid4(), tenant_id=uuid4(), group_ids=frozenset({uuid4()}))
@@ -149,12 +157,20 @@ class Setup:
         self.engine = FakeEngine()
         self.embedder = FakeEmbedder(faults=embedder_faults)
         self.model = FakeAnswerModel(script)
+        # What `model_for` hands out instead of `model`, if set (a wrapper around it, say).
+        self.serve: AnswerModel | None = None
+        # Who each request's model was built for (a budget wrapper charges that tenant).
+        self.built_for: list[Principal] = []
         self.service = AskService(
             self.engine,  # type: ignore[arg-type]
             self.embedder,
-            self.model,
+            self._model_for,
             min_score=min_score,
         )
+
+    def _model_for(self, principal: Principal) -> AnswerModel:
+        self.built_for.append(principal)
+        return self.model if self.serve is None else self.serve
 
     def ask(self, principal: Principal = PRINCIPAL, k: int = 5) -> Answered | Abstained:
         return asyncio.run(self.service.ask(principal, CANARY, k))
@@ -458,6 +474,62 @@ def test_a_refused_request_or_unreadable_reply_is_a_recorded_provider_error(
     )
     assert (setup.entry.input_tokens, setup.entry.output_tokens) == (None, None)
     assert f"the answer model failed ({type(fault).__name__})" in caplog.text
+
+
+class RefusingBudget:
+    """A model behind a budget that never allows the call."""
+
+    model_id = "fake-answer-model-v1"
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def answer(self, request: AnswerRequest) -> ModelReply:
+        self.calls += 1
+        raise BudgetExceededError
+
+
+def test_the_model_is_built_for_the_principal_who_asks(monkeypatch: pytest.MonkeyPatch) -> None:
+    setup = Setup(monkeypatch, [answered("Backups run at 02:00.", ("S1", QUOTE_0))])
+
+    setup.ask()
+
+    assert setup.built_for == [PRINCIPAL]
+
+
+def test_a_budget_that_does_not_allow_the_call_is_a_recorded_429(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    setup = Setup(monkeypatch)
+    refusing = RefusingBudget()
+    setup.serve = refusing
+
+    with pytest.raises(DomainError) as caught:
+        setup.ask()
+
+    assert caught.value.code is ErrorCode.BUDGET_EXCEEDED
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__
+    assert refusing.calls == 1
+    entry = setup.entry
+    assert entry.outcome == "budget_exceeded"
+    assert entry.retrieved_chunk_ids == ids(FOUND)
+    # The service built a prompt for the model (named), but no reply came: no tokens.
+    assert (entry.prompt_version, entry.model_id) == (PROMPT_VERSION, "fake-answer-model-v1")
+    assert (entry.input_tokens, entry.output_tokens) == (None, None)
+
+
+def test_a_question_below_the_threshold_never_reaches_the_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Abstaining before the model reserves nothing (ADR 0005, rule 3).
+    setup = Setup(monkeypatch, min_score=0.99)
+    refusing = RefusingBudget()
+    setup.serve = refusing
+
+    result = setup.ask()
+
+    assert result == Abstained(reason=ReasonCode.INSUFFICIENT_EVIDENCE)
+    assert refusing.calls == 0
 
 
 @pytest.mark.parametrize(
