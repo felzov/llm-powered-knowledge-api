@@ -240,8 +240,10 @@ does not support (the server checks quotes, not claims); text in a document can 
 what the answer says about that caller's own documents (contained, not prevented).
 
 Budgets for answer calls (ADR 0005) are stored per tenant and calendar month (UTC) in
-whole micro-USD. `/ask` does not check them yet (phase 6, next slice); the table and the
-command that sets a limit exist:
+whole micro-USD. The ask service can reserve and settle every model call against them
+(`services/budget.py`); the served app does not use it yet, because its model is still the
+free abstaining fake (phase 6 wires the real model with retries and budgets together). The
+table and the command that sets a limit exist:
 
 ```bash
 make budget TENANT=acme LIMIT_USD=5      # this month's limit; what was spent is kept

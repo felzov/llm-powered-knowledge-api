@@ -87,7 +87,7 @@ sequenceDiagram
 | 5 | Reply does not match the schema | 200 abstained `invalid_model_output` | Phase 4 |
 | 5 | Model says the sources do not answer it | 200 abstained `insufficient_evidence` | Phase 4 |
 | 6 | No citation survives verification | 200 abstained `no_verified_citation` | Phase 4 |
-| 7 | Process dies after reserving | The reservation stays until the period resets (documented limitation) | Phase 6 |
+| 7 | Process dies after reserving, or settling fails | The reservation stays until the period resets or `make budget … RELEASE=1` (fail closed; documented limitation) | Phase 6 |
 
 Errors use one envelope, `{"error": {"code": ..., "message": ...}}`. Each code has one fixed
 message and the envelope refuses any other message or field, and validation errors hide their

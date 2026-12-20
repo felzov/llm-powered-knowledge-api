@@ -58,10 +58,15 @@ actual cost.
    `budget_exceeded`, and the provider is not called. A question below the retrieval threshold
    reserves nothing.
 4. **Every attempt is settled in its own transaction, also when cancelled**: the reservation is
-   released and the actual cost is added to `spent`, with one `usage_ledger` row per attempt.
-   The actual cost is the reported usage; a timeout or an unreadable reply is charged its
-   worst case (it may have been billed, and its usage is unknown); a rejected request is
-   charged nothing.
+   released and the actual cost is added to `spent`, with one `usage_ledger` row per attempt,
+   in the period it was reserved in. The actual cost is the reported usage (a reply outside the
+   schema included); a timeout, an unreadable reply or a cancellation is charged its worst case
+   (it may have been billed, and its usage is unknown); a rejected request is charged nothing;
+   an unavailable provider is charged nothing for a status it answered with (429, 5xx) and its
+   worst case for a failed or lost connection, which the adapter marks (`maybe_billed`; decided
+   2026-12-20). Settling runs shielded from the cancellation that cut the attempt. If settling
+   fails, the call's result stands and the failure is logged: the reservation stays held
+   (`services/budget.py`, P6 S4).
 5. **Answer calls only.** The local embedder costs nothing per call and ingest is bounded by
    size (1 MiB, 200 chunks), so neither is budgeted; the ledger's `kind` column leaves room for
    a paid embedder. The embedder is not retried.
@@ -85,9 +90,15 @@ actual cost.
   near its limit is refused a question it could have afforded. The estimate is the price of
   never overspending without knowing the reply in advance.
 - If the process dies between reserving and settling, the reservation stays until the month
-  ends (fail closed). `make budget … RELEASE=1` clears a tenant's reservations; it is safe only
-  while the API is stopped, since a call settling afterwards would release an amount no longer
-  reserved (the table's CHECK refuses it).
+  ends (fail closed); so does one whose settlement failed, and one whose reserve was cut while
+  its commit was on the way (the server may have applied it). The last two are logged with the
+  tenant, period and amount. `make budget … RELEASE=1` clears a tenant's reservations and is
+  meant for while the API is stopped: a call that settles after it would release an amount no
+  longer reserved, so settling clamps reserved at 0, logs a warning and still records the cost
+  (decided 2026-12-20). A clamped settlement still adds its whole cost to `spent`; only the
+  limit check may briefly see less reserved than is in flight. A failed settlement adds
+  nothing to `spent` (its reservation stays held instead), so `spent` and the ledger can be
+  lower than what the provider billed for that call.
 - Each month needs its own `tenant_budgets` row, set by an operator (`make budget`); on the
   first of a month every tenant is refused until it is (decided 2026-12-20: no automatic
   carry-over).
