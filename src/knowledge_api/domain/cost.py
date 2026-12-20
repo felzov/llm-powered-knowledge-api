@@ -141,6 +141,9 @@ class Reservation:
     def __post_init__(self) -> None:
         if not _is_count(self.amount_micro_usd):
             raise ValueError("a reservation is a whole, non-negative number of micro-USD")
+        if self.amount_micro_usd > MAX_MICRO_USD:
+            # More than a `bigint` could store: only a bug produces it (estimates are cents).
+            raise ValueError("a reservation cannot be more than the largest storable amount")
         if self.period_start.day != 1:
             raise ValueError("a period starts on the first day of a month")
 

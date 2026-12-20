@@ -20,19 +20,24 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from knowledge_api.domain.cost import Reservation
 
+# The sum is taken in `numeric`: in `bigint` three large amounts could overflow (an error,
+# SQLSTATE 22003) where the answer is simply "no room".
 _RESERVE: Final = text(
     "UPDATE tenant_budgets SET reserved_micro_usd = reserved_micro_usd + :amount "
     "WHERE tenant_id = :tenant_id AND period_start = :period_start "
-    "AND spent_micro_usd + reserved_micro_usd + :amount <= limit_micro_usd "
+    "AND spent_micro_usd::numeric + reserved_micro_usd + :amount <= limit_micro_usd "
     "RETURNING 1"
 )
 # No condition on the limit: the call has happened, and what it cost is spent even if that
-# passes the limit (a reply can cost more than its estimate).
+# passes the limit (a reply can cost more than its estimate). Reserved never goes below 0: if
+# `make budget RELEASE=1` cleared it while this call ran, the release is clamped and the cost
+# still recorded (decided 2026-12-20); `clamped` says it happened. `old.` is PostgreSQL 18+.
 _SETTLE: Final = text(
-    "UPDATE tenant_budgets SET reserved_micro_usd = reserved_micro_usd - :reserved, "
+    "UPDATE tenant_budgets "
+    "SET reserved_micro_usd = GREATEST(reserved_micro_usd - :reserved, 0), "
     "spent_micro_usd = spent_micro_usd + :spent "
     "WHERE tenant_id = :tenant_id AND period_start = :period_start "
-    "RETURNING 1"
+    "RETURNING old.reserved_micro_usd < :reserved AS clamped"
 )
 _COLUMNS: Final = "tenant_id, period_start, limit_micro_usd, reserved_micro_usd, spent_micro_usd"
 # Setting a limit keeps what was spent; `release` also drops every reservation (see below).
@@ -93,26 +98,30 @@ async def reserve_budget(connection: AsyncConnection, reservation: Reservation) 
 
 async def settle_budget(
     connection: AsyncConnection, reservation: Reservation, cost_micro_usd: int
-) -> None:
+) -> bool:
     """Release `reservation` and add `cost_micro_usd` to what its period has spent.
 
-    Raises `BudgetRowMissingError` if the row is gone (deleted with its tenant). A reservation
-    larger than what is reserved (released by `make budget RELEASE=1` while the call ran) is
-    refused by the table's CHECK: an `IntegrityError`, not a negative amount.
+    Returns True if less than the reservation was still reserved (released by `make budget
+    RELEASE=1` while the call ran): reserved is then set to 0, not below, and the cost is
+    recorded all the same. Raises `BudgetRowMissingError` if the row is gone (deleted with its
+    tenant).
     """
     if cost_micro_usd < 0:
         raise ValueError("a cost cannot be negative")
-    result = await connection.execute(
-        _SETTLE,
-        {
-            "tenant_id": reservation.tenant_id,
-            "period_start": reservation.period_start,
-            "reserved": reservation.amount_micro_usd,
-            "spent": cost_micro_usd,
-        },
-    )
-    if result.one_or_none() is None:
+    row = (
+        await connection.execute(
+            _SETTLE,
+            {
+                "tenant_id": reservation.tenant_id,
+                "period_start": reservation.period_start,
+                "reserved": reservation.amount_micro_usd,
+                "spent": cost_micro_usd,
+            },
+        )
+    ).one_or_none()
+    if row is None:
         raise BudgetRowMissingError
+    return bool(row.clamped)
 
 
 async def upsert_limit(
@@ -126,8 +135,8 @@ async def upsert_limit(
     """Set the period's limit, creating the row if needed; spent is kept.
 
     `release` sets reserved to 0: for a reservation left by a process that died between reserving
-    and settling. Only safe while no call is in flight, since a call that settles after it would
-    release an amount that is no longer reserved.
+    and settling. Meant for while the API is stopped: a call that settles after it releases an
+    amount that is no longer reserved, which settling clamps at 0 (and reports).
     """
     result = await connection.execute(
         _UPSERT_LIMIT,

@@ -27,7 +27,7 @@ from knowledge_api.data.budgets import (
 )
 from knowledge_api.data.engine import make_engine
 from knowledge_api.data.usage_ledger import insert_usage
-from knowledge_api.domain.cost import Reservation, UsageEntry
+from knowledge_api.domain.cost import MAX_MICRO_USD, Reservation, UsageEntry
 from tests.integration.conftest import run_with_engine
 from tests.integration.test_schema import (
     CHECK_VIOLATION,
@@ -423,18 +423,42 @@ def test_settling_a_reservation_whose_row_is_gone_raises(
     run_in_rolled_back_transaction(db_settings_for(), body)
 
 
-def test_settling_more_than_is_reserved_is_refused_not_stored_negative(
+def test_settling_more_than_is_reserved_clamps_at_zero_and_still_records_the_cost(
     db_settings_for: Callable[..., Settings],
 ) -> None:
-    # What `make budget RELEASE=1` while a call runs would cause.
-    async def body(connection: AsyncConnection) -> None:
+    # What `make budget RELEASE=1` while a call runs causes. Decided 2026-12-20 (P6 S4): the
+    # release is clamped and reported, and the cost is recorded, rather than the settlement
+    # refused by the CHECK and the spend lost.
+    async def body(connection: AsyncConnection) -> list[Any]:
         tenant_id = await new_tenant(connection)
         await budget(connection, tenant_id, 100)
-        with pytest.raises(IntegrityError) as raised:
-            await settle_budget(connection, Reservation(tenant_id, PERIOD, 10), 10)
-        assert_refused(raised.value, CHECK_VIOLATION, "ck_tenant_budgets_amounts_not_negative")
+        assert await reserve_budget(connection, Reservation(tenant_id, PERIOD, 4))
+        clamped = await settle_budget(connection, Reservation(tenant_id, PERIOD, 10), 7)
+        exact = Reservation(tenant_id, PERIOD, 5)
+        assert await reserve_budget(connection, exact)
+        not_clamped = await settle_budget(connection, exact, 3)
+        return [clamped, not_clamped, amounts(await stored(connection, tenant_id))]
 
-    run_in_rolled_back_transaction(db_settings_for(), body)
+    assert run_in_rolled_back_transaction(db_settings_for(), body) == [True, False, (100, 0, 10)]
+
+
+def test_reserving_near_the_largest_amount_is_no_room_not_an_overflow(
+    db_settings_for: Callable[..., Settings],
+) -> None:
+    # Decided 2026-12-20 (P6 S4, B): the sum is taken in `numeric`; in `bigint` it would fail
+    # with SQLSTATE 22003 instead of answering "no room".
+    async def body(connection: AsyncConnection) -> list[Any]:
+        tenant_id = await new_tenant(connection)
+        await budget(connection, tenant_id, MAX_MICRO_USD)
+        full = await reserve_budget(connection, Reservation(tenant_id, PERIOD, MAX_MICRO_USD))
+        more = await reserve_budget(connection, Reservation(tenant_id, PERIOD, MAX_MICRO_USD))
+        return [full, more, amounts(await stored(connection, tenant_id))]
+
+    assert run_in_rolled_back_transaction(db_settings_for(), body) == [
+        True,
+        False,
+        (MAX_MICRO_USD, MAX_MICRO_USD, 0),
+    ]
 
 
 def test_a_negative_cost_is_refused_before_the_database(

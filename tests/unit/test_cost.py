@@ -179,6 +179,10 @@ def test_a_reservation_is_whole_micro_usd_for_a_month() -> None:
         replace(reservation, period_start=date(2026, 12, 2))
     with pytest.raises(ValueError, match="whole"):
         replace(reservation, amount_micro_usd=-1)
+    # Decided 2026-12-20 (P6 S4, B): never more than a `bigint` holds; only a bug produces it.
+    assert replace(reservation, amount_micro_usd=MAX_MICRO_USD).amount_micro_usd == MAX_MICRO_USD
+    with pytest.raises(ValueError, match="largest storable"):
+        replace(reservation, amount_micro_usd=MAX_MICRO_USD + 1)
 
 
 def usage(**changes: Any) -> UsageEntry:
