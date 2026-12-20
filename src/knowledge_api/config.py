@@ -50,6 +50,11 @@ class Settings(BaseSettings):
     # Which embedder the app uses: `fake` (the default: no model needed, but its vectors mean
     # nothing, so search ranks by nothing) or `local` (the model from `make model`).
     embedder: Literal["fake", "local"] = "fake"
+    # Which model answers `/ask`: `fake` (the default: always abstains, costs nothing, no
+    # budget) or `anthropic`: the real model, behind retries and each tenant's budget (ADR
+    # 0005). `anthropic` needs credentials (`ANTHROPIC_API_KEY` or `ant auth login`) and a
+    # budget row per tenant and month (`make budget`); without one, `/ask` answers 429.
+    answer_model: Literal["fake", "anthropic"] = "fake"
     # Where `make model` puts the local model, and where the app loads it from.
     model_cache_dir: Path = Path(".model-cache")
     # One embedding call, waiting included: the most chunks of one upload take some seconds on a
@@ -63,8 +68,9 @@ class Settings(BaseSettings):
     # How many passages the model sees when a request does not say (at most 10).
     ask_top_k: int = Field(default=5, ge=1, le=ASK_K_MAX)
     # One answer, every attempt and wait included (ADR 0005, rule 2). An assumption: the eval's
-    # longest question took 6.2 s, one attempt may take up to 30 s. It must be at least that
-    # per-attempt timeout, which is checked where the model is built (`RetryingAnswerModel`).
+    # longest question took 6.2 s, one attempt may take up to 30 s. It must be at least one
+    # attempt's time (the adapter's 30 s plus the budget's 5 s database margin), which is
+    # checked at startup when `ANSWER_MODEL=anthropic` (`retrying.check_limits`).
     ask_deadline_s: float = Field(default=60.0, gt=0, allow_inf_nan=False)
     # Attempts per answer, the first included; only a provider that is unavailable is retried.
     # Each attempt reserves budget of its own (phase 6).

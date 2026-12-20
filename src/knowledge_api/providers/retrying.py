@@ -43,6 +43,29 @@ BACKOFF_BASE_S: Final = 0.5
 BACKOFF_CAP_S: Final = 4.0
 
 
+def check_limits(
+    *,
+    max_attempts: int,
+    deadline_s: float,
+    attempt_timeout_s: float,
+    backoff_base_s: float = BACKOFF_BASE_S,
+    backoff_cap_s: float = BACKOFF_CAP_S,
+) -> None:
+    """Refuse limits the wrapper cannot honour; the app checks them once at startup.
+
+    `attempt_timeout_s` is the inner model's own deadline for one attempt. A whole-call deadline
+    shorter than it would cut every slow first attempt short of its own limit. The messages name
+    the settings, never their values.
+    """
+    if max_attempts < 1:
+        raise ValueError("ASK_MAX_ATTEMPTS must be at least 1")
+    for value in (deadline_s, attempt_timeout_s, backoff_base_s, backoff_cap_s):
+        if not (math.isfinite(value) and value > 0):
+            raise ValueError("deadlines and backoff times must be finite and positive")
+    if deadline_s < attempt_timeout_s:
+        raise ValueError("ASK_DEADLINE_S must be at least the model's per-attempt timeout")
+
+
 class RetryingAnswerModel:
     """`AnswerModel` that retries the inner model's retryable failures within one deadline."""
 
@@ -58,16 +81,13 @@ class RetryingAnswerModel:
         jitter: Callable[[], float] = random.random,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        # `attempt_timeout_s` is the inner model's own deadline for one attempt. A whole-call
-        # deadline shorter than it would cut every slow first attempt short of its own limit.
-        # The messages name the settings, never their values.
-        if max_attempts < 1:
-            raise ValueError("ASK_MAX_ATTEMPTS must be at least 1")
-        for value in (deadline_s, attempt_timeout_s, backoff_base_s, backoff_cap_s):
-            if not (math.isfinite(value) and value > 0):
-                raise ValueError("deadlines and backoff times must be finite and positive")
-        if deadline_s < attempt_timeout_s:
-            raise ValueError("ASK_DEADLINE_S must be at least the model's per-attempt timeout")
+        check_limits(
+            max_attempts=max_attempts,
+            deadline_s=deadline_s,
+            attempt_timeout_s=attempt_timeout_s,
+            backoff_base_s=backoff_base_s,
+            backoff_cap_s=backoff_cap_s,
+        )
         self._inner = inner
         self._max_attempts = max_attempts
         self._deadline_s = deadline_s

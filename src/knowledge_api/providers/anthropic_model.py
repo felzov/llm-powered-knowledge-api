@@ -44,8 +44,8 @@ The SDK's OpenTelemetry spans are switched off in code (`open_telemetry=False`):
 without the option reads `ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE`, and in `content` mode
 the spans carry the prompt, so an environment variable alone could export document text.
 
-Until budgets exist (phase 6) this adapter is never used by the app (PLAN P4-D5), only by
-`scripts/ask_smoke.py`, which Max runs.
+The app uses it only with `ANSWER_MODEL=anthropic`, inside retries and the caller's tenant
+budget (`main.py`, ADR 0005); `scripts/ask_smoke.py` and the eval build it on their own.
 """
 
 import asyncio

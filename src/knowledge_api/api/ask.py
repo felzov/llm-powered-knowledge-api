@@ -7,7 +7,7 @@ image forms when it is rendered; a client that shows it as plain text shows the 
 A provider failure is an error response (502 / 503 / 504), not an abstention.
 
 As for search, the body is read by the route after the caller is authenticated, up to a small
-cap. Until a real model is wired in (phase 6) the app's model always abstains.
+cap. The model is the abstaining fake unless `ANSWER_MODEL=anthropic` (`main.py`).
 """
 
 from typing import Final

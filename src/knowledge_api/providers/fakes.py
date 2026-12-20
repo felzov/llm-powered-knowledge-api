@@ -118,7 +118,7 @@ class FakeAnswerModel:
 
 
 class AbstainingAnswerModel:
-    """What the app answers with until a real model is wired in with budgets (PLAN P4-D5, P6).
+    """What the app answers with by default (`ANSWER_MODEL=fake`; PLAN P4-D5).
 
     Every question gets `insufficient_evidence`, with no tokens used: `/ask` runs end to end
     (retrieval, threshold, the log row) without a paid call, and never claims an answer.

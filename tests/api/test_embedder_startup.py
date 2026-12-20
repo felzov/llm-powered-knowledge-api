@@ -111,4 +111,4 @@ def test_the_served_app_answers_with_the_abstaining_model_and_says_so(
     caller = Principal(id=uuid4(), tenant_id=uuid4(), group_ids=frozenset({uuid4()}))
     assert type(service._model_for(caller)) is AbstainingAnswerModel
     assert (service._min_score, top_k) == (0.7, 3)
-    assert "answering with the abstaining fake model: /ask never answers yet" in caplog.text
+    assert "answering with the abstaining fake model: /ask never answers" in caplog.text

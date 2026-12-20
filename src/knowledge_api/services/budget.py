@@ -30,8 +30,13 @@ commit) goes up as it is and is logged: the server may have committed it, so a r
 be held that nothing will settle (fail closed, recovered the same way).
 
 Compose it inside the retry wrapper (`RetryingAnswerModel(BudgetedAnswerModel(adapter))`), so
-each attempt reserves and settles on its own. The log lines name the tenant, the period and the
-amount (ids and numbers only), so an operator knows where `RELEASE=1` is needed.
+each attempt reserves and settles on its own. Reserving and settling then run inside the
+wrapper's per-attempt time: give it the adapter's timeout plus `DB_TIME_MARGIN_S`, or a reply
+that arrives just before the adapter's limit is lost to the deadline while it is settled. At
+shutdown, `drain_settlements` waits for settlements that outlived their cancelled call.
+
+The log lines name the tenant, the period and the amount (ids and numbers only), so an
+operator knows where `RELEASE=1` is needed.
 """
 
 import asyncio
@@ -62,6 +67,13 @@ from knowledge_api.providers.errors import (
 from knowledge_api.providers.protocols import AnswerModel, AnswerRequest, ModelReply, Usage
 
 logger = logging.getLogger(__name__)
+
+# Added to the adapter's per-attempt timeout for the reserve and the settlement around each
+# attempt (decided 2026-12-20). An assumption: both take milliseconds; a database slower than
+# this can still turn a reply that came at the adapter's limit into a 504 (it is still charged).
+DB_TIME_MARGIN_S: Final = 5.0
+# How long shutdown waits for settlements still running (decided 2026-12-20). An assumption.
+DRAIN_TIMEOUT_S: Final = 10.0
 
 # Settlements still running after the call that started them was cancelled. The event loop keeps
 # only weak references to tasks: without this one a pending settlement could be collected.
@@ -178,6 +190,15 @@ class BudgetedAnswerModel:
             async with self._engine.begin() as connection:
                 clamped = await settle_budget(connection, reservation, cost)
                 await insert_usage(connection, entry)
+        except asyncio.CancelledError:
+            # Only the end of the event loop cancels a settlement (its waiters are shielded from
+            # it): a shutdown that did not wait long enough, or did not wait at all. Named here,
+            # because only the settlement knows its tenant; then cancelled as asked.
+            logger.error(
+                "settling an answer call was cancelled; its reservation stays held (%s)",
+                _where(reservation),
+            )
+            raise
         except Exception as error:
             # Any failure, a database one or a bug: the call's own result stands (decided
             # 2026-12-20). The reservation stays held, so the budget over-counts until the month
@@ -203,3 +224,24 @@ def _where(reservation: Reservation) -> str:
         f"tenant={reservation.tenant_id} period={reservation.period_start.isoformat()} "
         f"amount_micro_usd={reservation.amount_micro_usd}"
     )
+
+
+async def drain_settlements(timeout_s: float = DRAIN_TIMEOUT_S) -> int:
+    """Wait for settlements still running, up to `timeout_s`; return how many did not finish.
+
+    Called at shutdown before the engine is disposed: a settlement cut by the event loop's end
+    would leave its reservation held without a log line. Those still running after the wait
+    are logged here; their reservations stay held (`make budget … RELEASE=1`).
+    """
+    pending = set(_SETTLING)
+    if not pending:
+        return 0
+    _done, unfinished = await asyncio.wait(pending, timeout=timeout_s)
+    if unfinished:
+        logger.error(
+            "%d answer call settlement(s) did not finish before shutdown; their reservations "
+            "stay held: each is named as it is cancelled; release them with "
+            "`make budget TENANT=… RELEASE=1` while the API is stopped",
+            len(unfinished),
+        )
+    return len(unfinished)
