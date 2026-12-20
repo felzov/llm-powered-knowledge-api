@@ -1,7 +1,7 @@
 .RECIPEPREFIX = >
 
 .PHONY: install lint format typecheck test test-integration check check-all up down run \
-	db-migrate db-revision seed model chunk-tokens ask-smoke \
+	db-migrate db-revision seed budget model chunk-tokens ask-smoke \
 	eval-corpus eval-db eval-load eval-retrieval eval
 
 # The test database from `make up` (created by docker/postgres-init). Test code refuses a database
@@ -117,3 +117,10 @@ eval:
 seed:
 > @test -n "$(TENANT)" && test -n "$(PRINCIPAL)" || { echo 'usage: make seed TENANT=acme PRINCIPAL=alice [GROUPS=staff,board]' >&2; exit 2; }
 > @uv run --locked python -m scripts.seed --tenant "$(TENANT)" --principal "$(PRINCIPAL)" --groups "$(GROUPS)"
+
+# Sets a tenant's limit for the current month (UTC) in DATABASE_URL's database and prints the
+# row; spent is kept: `make budget TENANT=acme LIMIT_USD=5`. Each month needs its own row (none
+# means 429). RELEASE=1 also sets reserved to 0 after a crash; only while the API is stopped.
+budget:
+> @test -n "$(TENANT)" && test -n "$(LIMIT_USD)" || { echo 'usage: make budget TENANT=acme LIMIT_USD=5 [RELEASE=1]' >&2; exit 2; }
+> @uv run --locked python -m scripts.set_budget --tenant "$(TENANT)" --limit-usd "$(LIMIT_USD)" $(if $(filter 1,$(RELEASE)),--release,)

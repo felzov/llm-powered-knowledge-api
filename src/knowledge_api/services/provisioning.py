@@ -1,10 +1,12 @@
-"""Creating a tenant, its groups, a principal and an API key: what the seed script does.
+"""Creating a tenant, its groups, a principal and an API key, and setting a tenant's budget.
 
-There are no endpoints for this (no sign-up, no key management): keys are issued from the command
-line by whoever operates the database.
+What the seed and budget scripts do. There are no endpoints for this (no sign-up, no key or
+budget management): keys and limits are set from the command line by whoever operates the
+database.
 """
 
 from collections.abc import Collection
+from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -12,17 +14,27 @@ from knowledge_api.data.api_keys import (
     insert_key,
     insert_membership,
     select_membership_group_ids,
+    select_tenant_id,
     upsert_group,
     upsert_principal,
     upsert_tenant,
 )
+from knowledge_api.data.budgets import BudgetRow, upsert_limit
 from knowledge_api.domain.api_keys import generate_key
+from knowledge_api.domain.cost import period_start
 from knowledge_api.domain.principal import Principal
 from knowledge_api.domain.slugs import EVERYONE_GROUP, is_slug
 
 
 class InvalidNameError(ValueError):
     """A tenant, group or principal name that is not a slug. The message never quotes it."""
+
+
+class UnknownTenantError(LookupError):
+    """No tenant has the given slug. The message never quotes it."""
+
+    def __init__(self) -> None:
+        super().__init__("no tenant has this name; create it with `make seed` first")
 
 
 def _check_names(*names: str) -> None:
@@ -76,3 +88,24 @@ async def provision_principal(
             await insert_membership(connection, tenant_id, principal_id, group_id)
         group_ids = await select_membership_group_ids(connection, principal_id)
     return Principal(id=principal_id, tenant_id=tenant_id, group_ids=group_ids)
+
+
+async def set_budget(
+    engine: AsyncEngine, *, tenant: str, limit_micro_usd: int, release: bool, now: datetime
+) -> BudgetRow:
+    """Set `tenant`'s limit for the period `now` falls in (a calendar month, UTC); return the row.
+
+    What the period has spent is kept. `release` also sets what is reserved to 0, for
+    reservations left by a process that died mid-call: only while the API is stopped. The tenant
+    must exist: a typo must not create a tenant with a budget and no principals. One
+    transaction. Each month needs its own row (no row is no budget: requests get 429).
+    """
+    _check_names(tenant)
+    if limit_micro_usd < 0:
+        raise ValueError("a limit cannot be negative")
+    period = period_start(now)
+    async with engine.begin() as connection:
+        tenant_id = await select_tenant_id(connection, tenant)
+        if tenant_id is None:
+            raise UnknownTenantError
+        return await upsert_limit(connection, tenant_id, period, limit_micro_usd, release=release)
