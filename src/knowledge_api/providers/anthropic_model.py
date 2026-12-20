@@ -199,9 +199,10 @@ class AnthropicAnswerModel:
             logger.warning("answer model reply is not a valid message: %s", _failed_fields(error))
             raise ProviderReplyError() from None
         except anthropic.AnthropicError as error:
-            # No connection, or an SDK error of a kind not listed above.
+            # No connection, or an SDK error of a kind not listed above. The request may have
+            # reached the provider before the connection went, so it may have been billed.
             logger.warning("answer model call failed: %s", type(error).__name__)
-            raise ProviderUnavailableError() from None
+            raise ProviderUnavailableError(maybe_billed=True) from None
         except ValueError as error:
             # A 200 whose body is not JSON (a proxy page, an empty or cut-off body): the SDK
             # parses it outside its own error types.

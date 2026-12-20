@@ -406,6 +406,8 @@ def test_a_status_worth_another_attempt_is_unavailable(
 
     assert type(error) is ProviderUnavailableError
     assert error.retry_after is None
+    # The provider answered with a status: nothing was produced, so nothing is charged.
+    assert error.maybe_billed is False
     # One attempt: the SDK's own retries are off, retrying is the wrapper's job.
     assert len(seen) == 1
     assert f"status={status} request_id=req_test" in caplog.text
@@ -478,10 +480,19 @@ def test_a_rejection_carries_no_wait_even_if_one_was_sent() -> None:
     assert not hasattr(error, "retry_after")
 
 
-def test_no_connection_is_unavailable() -> None:
-    error = failure(raising(httpx2.ConnectError("refused")))
+@pytest.mark.parametrize(
+    "fault",
+    [httpx2.ConnectError("refused"), httpx2.RemoteProtocolError("closed mid-reply")],
+    ids=["no-connection", "connection-lost"],
+)
+def test_a_failed_or_lost_connection_is_unavailable_and_may_have_been_billed(
+    fault: Exception,
+) -> None:
+    # The request may have reached the provider before the connection went (ADR 0005).
+    error = failure(raising(fault))
 
     assert type(error) is ProviderUnavailableError
+    assert error.maybe_billed is True
 
 
 def test_the_sdks_timeout_is_a_timeout_not_a_connection_error() -> None:

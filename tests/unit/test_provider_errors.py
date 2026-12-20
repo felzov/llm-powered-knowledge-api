@@ -57,3 +57,10 @@ def test_unavailable_refuses_a_wait_that_is_not_a_finite_non_negative_number(
 ) -> None:
     with pytest.raises(ValueError, match="retry_after"):
         ProviderUnavailableError(retry_after=seconds)
+
+
+def test_an_unavailable_provider_is_not_billed_unless_the_adapter_says_it_may_have_been() -> None:
+    # A status the provider answered with produced nothing; a lost connection may have been
+    # billed (ADR 0005, budgets). The default is the status case.
+    assert ProviderUnavailableError().maybe_billed is False
+    assert ProviderUnavailableError(maybe_billed=True).maybe_billed is True

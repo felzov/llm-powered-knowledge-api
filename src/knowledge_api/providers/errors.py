@@ -39,15 +39,20 @@ class ProviderUnavailableError(ProviderError):
     (phase 6), which decides from this type whether another attempt is worth it. `retry_after`
     is the wait in seconds the provider asked for, if it named one; the wrapper honours it only
     when it fits the request's deadline.
+
+    `maybe_billed` says whether the provider may have charged for the attempt (budgets, ADR
+    0005): False for a status it answered with (a 429 or a 5xx produced nothing), True when the
+    connection failed or was lost, since the request may have reached the provider first.
     """
 
     message = "provider unavailable"
 
-    def __init__(self, *, retry_after: float | None = None) -> None:
+    def __init__(self, *, retry_after: float | None = None, maybe_billed: bool = False) -> None:
         super().__init__()
         if retry_after is not None and not 0 <= retry_after < float("inf"):
             raise ValueError("retry_after must be a finite number of seconds, at least 0")
         self.retry_after = retry_after
+        self.maybe_billed = maybe_billed
 
 
 class ProviderRejectedError(ProviderError):
