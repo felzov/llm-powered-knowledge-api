@@ -45,11 +45,13 @@ actual cost.
    0003 rule 10's "any error status … → `provider_unavailable`".
 2. **Bounded retries around the adapter** (`providers/retrying.py`, P6 S2): at most
    `ASK_MAX_ATTEMPTS` attempts (3), full-jitter backoff (base 0.5 s, cap 4 s; assumptions), the
-   whole call inside one deadline `ASK_DEADLINE_S` (60 s), which must be at least the adapter's
-   per-attempt timeout (checked where the wrapper is built). The provider's `retry_after`
-   replaces the backoff. Another attempt starts only if the wait and one whole attempt's
-   timeout both fit in the time left; otherwise the call ends at once with the provider's 503,
-   rather than start an attempt the deadline would cut short (a 504 later, maybe billed).
+   whole call inside one deadline `ASK_DEADLINE_S` (60 s), which must be at least one attempt:
+   the adapter's 30 s plus a 5 s margin for the reserve and the settlement around it
+   (`DB_TIME_MARGIN_S`, an assumption, decided 2026-12-20; checked at startup). The
+   provider's `retry_after` replaces the backoff. Another attempt starts only if the wait and
+   one whole attempt's time both fit in the time left; otherwise the call ends at once with the
+   provider's 503, rather than start an attempt the deadline would cut short (a 504 later,
+   maybe billed).
 3. **A worst-case price is reserved before every attempt** (P6 S3, S4): input characters ÷ 2
    plus `MAX_TOKENS` output tokens, at list prices, in integer micro-USD (`domain/cost.py`,
    shared with the eval's cap). The reservation is one conditional `UPDATE` on the tenant's row
@@ -98,7 +100,15 @@ actual cost.
   (decided 2026-12-20). A clamped settlement still adds its whole cost to `spent`; only the
   limit check may briefly see less reserved than is in flight. A failed settlement adds
   nothing to `spent` (its reservation stays held instead), so `spent` and the ledger can be
-  lower than what the provider billed for that call.
+  lower than what the provider billed for that call. On shutdown the app waits up to 10 s for
+  settlements still running before it closes the database (decided 2026-12-20); any left are
+  logged with their tenant as the event loop cancels them, and their reservations stay held.
+  A plain `kill` (SIGTERM) shuts down the same way. A second Ctrl+C or `kill -9` skips the
+  wait: after a second Ctrl+C the settlements left are still logged with their tenant as they
+  are cancelled, after `kill -9` nothing is. Either way, check `reserved` with the API stopped
+  and release it with `make budget … RELEASE=1`.
+- A reserve or settlement slower than the 5 s margin can still turn a reply that arrived at the
+  adapter's limit into a 504; the attempt is still charged what it cost.
 - Each month needs its own `tenant_budgets` row, set by an operator (`make budget`); on the
   first of a month every tenant is refused until it is (decided 2026-12-20: no automatic
   carry-over).

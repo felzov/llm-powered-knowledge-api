@@ -7,8 +7,8 @@
 > their vectors (`chunks`, `chunk_embeddings`), API-key authentication, uploading, listing, reading
 > and deleting documents (`/documents`), chunking and embedding each upload (with a fake embedder by
 > default, or the local model), searching what the caller may read (`/search`), and asking (`/ask`:
-> retrieval, threshold, prompt, verification, link escaping and `query_log`, with a model that
-> always abstains until budgets exist in phase 6).
+> retrieval, threshold, prompt, verification, link escaping and `query_log`; the model always
+> abstains unless `ANSWER_MODEL=anthropic` puts the real one behind retries and budgets).
 > The "Built in" column says which phase builds each part. Vector storage,
 > the embedding source and chunking are decided in
 > [ADR 0001](adr/0001-retrieval-storage-providers-chunking.md): PostgreSQL with pgvector and an
@@ -42,9 +42,10 @@ flowchart LR
 
 ## Asking a question
 
-Every numbered step is a point where the request can stop. Steps 1 and 3 to 6 are built
-(`services/ask.py`, `api/ask.py`); the app's model is a fake that always abstains, so step 5
-never answers there yet, and steps 2 and 7 (budgets) come in phase 6. A valid question writes
+Every numbered step is a point where the request can stop (`services/ask.py`, `api/ask.py`,
+`services/budget.py`). By default the app's model is a fake that always abstains, so step 5
+never answers and nothing is reserved; with `ANSWER_MODEL=anthropic` the real model answers,
+each attempt reserved against the tenant's budget and settled after (ADR 0005). A valid question writes
 one `query_log` row once its outcome is decided, a 502 / 503 / 504 included (ids, outcome,
 counts, prompt version, model, tokens; no text); a refused request, a database failure before
 the answer and a cancelled request write none, and a failed write is logged and the answer still
@@ -78,10 +79,10 @@ sequenceDiagram
 |---|---|---|---|
 | 1 | Missing, malformed, unknown or revoked key | 401 `unauthorized`, one body for all four | Phase 2 |
 | 2 | Budget exhausted, or no budget for the period | 429 `budget_exceeded`, no provider call | Phase 6 |
-| 3 | Embedding model slow or failing | 504 `provider_timeout` / 503 `provider_unavailable` (as `/search` already answers) | Phase 3 (deadline `EMBED_TIMEOUT_S`); retries and budget phase 6 |
+| 3 | Embedding model slow or failing | 504 `provider_timeout` / 503 `provider_unavailable` (as `/search` already answers) | Phase 3 (deadline `EMBED_TIMEOUT_S`); never retried, not budgeted (ADR 0005, local embedding costs nothing) |
 | 3 | A document the caller may not read | Never retrieved: the filter is in the SQL query, not applied after it | Phase 3 |
 | 4 | Nothing close enough | 200 abstained `insufficient_evidence`, no model call | Phase 4 |
-| 5 | Model slow, rate-limited or down | One attempt within a 30 s deadline, then 504 / 503 | Phase 4 (adapter, used only by `make ask-smoke`); bounded retries phase 6 |
+| 5 | Model slow, rate-limited or down | Up to `ASK_MAX_ATTEMPTS` (3) attempts of 30 s each within `ASK_DEADLINE_S` (60 s); 503 when retries do not fit, 504 on a timeout (never retried) | Phase 6 (ADR 0005) |
 | 5 | Provider refuses the request (4xx other than 408/409/429), or its reply cannot be read | 502 `provider_error`, never retried (ADR 0005) | Phase 6 |
 | 5 | Model refuses, or hits the token cap | 200 abstained `refused` / `truncated` | Phase 4 |
 | 5 | Reply does not match the schema | 200 abstained `invalid_model_output` | Phase 4 |

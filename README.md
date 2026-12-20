@@ -11,9 +11,10 @@ quality are measured against a versioned golden set.
 > describes and deletes documents (`/documents`), chunking and embedding each upload; searches
 > the documents a caller may read (`/search`); and takes questions (`/ask`), next to `/health`,
 > `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`, `/openapi.json`). Embedding
-> uses a fake model unless the local one is switched on (below). The served `/ask` answers with
-> a fake model that always abstains until budgets exist (phase 6); the real model is called only
-> by the evaluation runs, whose results are [below](#evaluation-results).** A portfolio project, not a
+> uses a fake model unless the local one is switched on (below). `/ask` answers with a fake model
+> that always abstains unless the real one is switched on (`ANSWER_MODEL=anthropic`), which then
+> runs behind bounded retries and each tenant's budget; the evaluation runs' results are
+> [below](#evaluation-results).** A portfolio project, not a
 > production service. The goal is explicit, tested behaviour on the risky paths (access control
 > before retrieval, prompt injection from documents, citation correctness, provider failures,
 > cost limits), not feature breadth. It will not claim that hallucinations or prompt injection
@@ -192,17 +193,32 @@ curl -X POST http://127.0.0.1:8000/ask \
 #          "heading_path": ["Runbook", "Restart"], "char_start": 120, "char_end": 410}}]}
 ```
 
-**Today the app's model is a fake that always abstains** (`fake-abstaining-model-v1`): the
-question is embedded, the passages you may read are retrieved and the threshold applied, but a
-real model is wired in only with cost budgets (phase 6). The pipeline behind it is tested with
-scripted models; answer quality will be measured by the eval (phase 5), not by these tests.
+**By default the app's model is a fake that always abstains** (`ANSWER_MODEL=fake`,
+`fake-abstaining-model-v1`): the question is embedded, the passages you may read are retrieved
+and the threshold applied, and nothing is paid for. The pipeline behind it is tested with
+scripted models; answer quality is measured by the eval, not by these tests.
 
-The real adapter exists (`providers/anthropic_model.py`: `claude-opus-5-5`, effort `low`,
-`max_tokens` 2000, one attempt, 30 s deadline) and is tested against a mock transport. One real
-call goes through it with `make ask-smoke` (about 0.02 USD; credentials from `ant auth login` or
-`ANTHROPIC_API_KEY`, never from `.env`): a plumbing check on one easy question, not a quality
-measure. The recorded run (`docs/measurements/ask-smoke.txt`, 2026-12-14): 5.4 s, 0.0095 USD,
-3 of 3 citations verified.
+`ANSWER_MODEL=anthropic` answers with the real model (`providers/anthropic_model.py`:
+`claude-opus-5-5`, effort `low`, `max_tokens` 2000, 30 s per attempt), behind bounded retries and
+each tenant's budget (ADR 0005, below). It needs credentials from `ant auth login` or
+`ANTHROPIC_API_KEY` (never from `.env`); without them the app does not start. Every call costs
+money, so set a small budget first. Use the local embedder too: the fake one's vectors mean
+nothing, so the threshold would decide at random which questions reach the model:
+
+```bash
+make model                                    # once: the local embedding model
+make budget TENANT=acme LIMIT_USD=1
+EMBEDDER=local ANSWER_MODEL=anthropic make run
+```
+
+Documents uploaded while the fake embedder was on keep its vectors: upload them again with the
+local one before asking about them. On shutdown the app waits up to 10 s for budget settlements
+still running (`kill` or one Ctrl+C included); a second Ctrl+C or `kill -9` skips that wait, so
+check what is reserved with the API stopped and release it with `make budget … RELEASE=1`.
+
+`make ask-smoke` sends one real call straight through the adapter (about 0.02 USD): a plumbing
+check on one easy question, not a quality measure. The recorded run
+(`docs/measurements/ask-smoke.txt`, 2026-12-14): 5.4 s, 0.0095 USD, 3 of 3 citations verified.
 
 How an answer is decided ([ADR 0003](docs/adr/0003-answer-contract.md)):
 
@@ -240,17 +256,17 @@ does not support (the server checks quotes, not claims); text in a document can 
 what the answer says about that caller's own documents (contained, not prevented).
 
 Budgets for answer calls (ADR 0005) are stored per tenant and calendar month (UTC) in
-whole micro-USD. The ask service can reserve and settle every model call against them
-(`services/budget.py`); the served app does not use it yet, because its model is still the
-free abstaining fake (phase 6 wires the real model with retries and budgets together). The
-table and the command that sets a limit exist:
+whole micro-USD. With `ANSWER_MODEL=anthropic`, every attempt of every answer call reserves
+its worst case against the caller's tenant before it is sent, and settles what it cost after
+(`services/budget.py`); the abstaining fake costs nothing and checks no budget. A limit is set
+per tenant and month:
 
 ```bash
 make budget TENANT=acme LIMIT_USD=5      # this month's limit; what was spent is kept
 make budget TENANT=acme LIMIT_USD=5 RELEASE=1   # also clear reservations left by a crash
 ```
 
-The tenant must exist (`make seed`). Each month needs its own row: once budgets are enforced, a
+The tenant must exist (`make seed`). Each month needs its own row: with the real model, a
 tenant without one gets 429 `budget_exceeded`. `RELEASE=1` is for a process that died between
 reserving and settling; run it only while the API is stopped.
 
