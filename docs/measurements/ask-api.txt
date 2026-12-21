@@ -1,0 +1,24 @@
+ask_api 2026-12-21 13:10 UTC (PLAN P6 S5, criterion 5): one real /ask through the served app
+code dd46bc4 | anthropic 2.20.0 | python 3.12.16 | run by Max on a laptop, local PostgreSQL
+settings EMBEDDER=local (BAAI/bge-small-en-v1.5, 384 dims) | ANSWER_MODEL=anthropic | other settings default
+composition retry (3 attempts, 60 s) around budget (5 s margin) around the adapter (30 s)
+model claude-opus-5-5 | prompt answer-2026-12-13.2 | effort low | max_tokens 2000
+
+setup: make seed TENANT=apismoke3 PRINCIPAL=max GROUPS=staff; make budget TENANT=apismoke3 LIMIT_USD=1
+document: two sections, the same two passages scripts/ask_smoke.py sends (542 bytes) -> 201
+question: How do I restart the ingest worker without losing queued jobs?
+
+response: http 200 | client time 4.50 s | service latency 4487 ms
+status answered
+answer: First pause the queue with `make pause-ingest` so the worker takes no new jobs. Wait until the worker reports that its current batch is done, then stop it and start it again. You won't lose queued jobs: anything queued while the worker was paused stays in the queue and is processed once the worker is back.
+  cites "Ingest runbook > Restart the ingest worker", quote 71 chars, verified
+  cites "Ingest runbook > Restart the ingest worker", quote 94 chars, verified
+  cites "Ingest runbook > Restart the ingest worker", quote 102 chars, verified
+
+query_log: outcome answered | retrieved 3 chunks | cited 1 chunk | rejected 0 | tokens in 1190 out 247
+usage_ledger: 1 row (1 attempt) | kind answer | tokens in 1190 out 247 | cost 9700 micro-USD (0.0097 USD, list prices)
+tenant_budgets after: limit 1.000000 USD | reserved 0 | spent 0.009700 USD
+
+verdict: answered through retry and budget, every citation verified, reservation settled to the exact usage cost.
+One run, one easy question: a plumbing check, not a quality or latency measure (the eval is that).
+For comparison, the direct adapter call (docs/measurements/ask-smoke.txt, 2026-12-14): 1138 / 246 tokens, 0.0095 USD, 5.4 s.
