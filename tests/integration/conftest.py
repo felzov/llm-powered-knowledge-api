@@ -8,8 +8,9 @@ to the event loop that created it, so each test makes its own engine and dispose
 """
 
 import asyncio
+import logging
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -72,3 +73,15 @@ def run_with_engine[T](settings: Settings, body: Callable[[AsyncEngine], Awaitab
             await engine.dispose()
 
     return asyncio.run(scenario())
+
+
+@pytest.fixture
+def app_logger_restored() -> Iterator[None]:
+    """For a test that builds the served app: it sets its logger's level and adds a handler."""
+    app_logger = logging.getLogger("knowledge_api")
+    level, handlers = app_logger.level, list(app_logger.handlers)
+    try:
+        yield
+    finally:
+        app_logger.setLevel(level)
+        app_logger.handlers[:] = handlers

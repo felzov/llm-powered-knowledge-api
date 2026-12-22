@@ -15,6 +15,7 @@ import httpx
 import httpx2
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from knowledge_api import main
@@ -26,8 +27,11 @@ from knowledge_api.domain.errors import DomainError, ErrorCode
 from knowledge_api.domain.principal import Principal
 from knowledge_api.providers import anthropic_model
 from knowledge_api.providers.anthropic_model import AnthropicAnswerModel
+from knowledge_api.services import budget as budget_service
 from knowledge_api.services.ask import AskService
 from knowledge_api.services.provisioning import issue_key, set_budget
+from tests.api.helpers import assert_is_envelope
+from tests.integration.api_helpers import captured_log_text, capturing_all_logs
 from tests.integration.conftest import run_with_engine
 from tests.integration.test_ask import QUESTION_CANARY, QUOTE, VISIBLE, FixedEmbedder, store
 from tests.integration.test_ask_api import QUOTE as API_QUOTE
@@ -228,3 +232,90 @@ def test_the_served_app_answers_through_retry_and_budget_from_its_own_startup(
     assert len(seen) == 2
     assert ledger == [0, REPLY_COST]
     assert budget == (0, REPLY_COST)
+
+
+DATABASE_CANARY = "CANARY-reserve-database-message-7c31"
+
+
+class _DriverError(Exception):
+    def __init__(self) -> None:
+        super().__init__(DATABASE_CANARY)
+        self.sqlstate = "08006"
+
+
+def lost_connection() -> BaseException:
+    return OperationalError(f"UPDATE '{DATABASE_CANARY}'", {"v": DATABASE_CANARY}, _DriverError())
+
+
+@pytest.mark.parametrize(
+    ("make_error", "described"),
+    [
+        (lost_connection, "sqlalchemy.exc.OperationalError:08006"),
+        (lambda: ConnectionRefusedError(DATABASE_CANARY), "ConnectionRefusedError"),
+        # Not the retry deadline's own: it must not become a 504 `provider_timeout`.
+        (lambda: TimeoutError(DATABASE_CANARY), "TimeoutError"),
+    ],
+    ids=["lost-connection", "refused", "connect-timeout"],
+)
+def test_a_database_lost_while_reserving_answers_503_not_ready_without_calling_the_provider(
+    db_settings_for: Callable[..., Settings],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    app_logger_restored: None,
+    make_error: Callable[[], BaseException],
+    described: str,
+) -> None:
+    # Authentication and retrieval have read the database; the reservation is the first write.
+    adapter, seen = scripted([(200, REPLY)])
+    monkeypatch.setattr(anthropic_model, "AnthropicAnswerModel", lambda: adapter)
+    settings = db_settings_for(answer_model="anthropic", log_level="DEBUG", ask_min_score=-1.0)
+
+    async def prepare(engine: AsyncEngine) -> None:
+        await migrate(engine, "down", "base")
+        await migrate(engine, "up", "head")
+
+    run_with_engine(settings, prepare)
+
+    async def failing_reserve(*args: Any, **kwargs: Any) -> bool:
+        raise make_error()
+
+    async def scenario(app: Any) -> tuple[httpx.Response, list[str], str]:
+        async with app.router.lifespan_context(app):
+            engine = app.state.ask._engine
+            key = await issue_key(engine, tenant="acme", principal="alice", groups=["staff"])
+            await set_budget(
+                engine,
+                tenant="acme",
+                limit_micro_usd=1_000_000,
+                release=False,
+                now=datetime.now(UTC),
+            )
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                await upload(client, key)
+                monkeypatch.setattr(budget_service, "reserve_budget", failing_reserve)
+                response = await ask(client, key, RESTART.text + " " + QUESTION_CANARY)
+            async with engine.connect() as connection:
+                logged = (
+                    (await connection.execute(text("SELECT outcome FROM query_log")))
+                    .scalars()
+                    .all()
+                )
+        return response, list(logged), key
+
+    with capturing_all_logs(caplog):
+        app = main.create_app_from_settings(settings)
+        response, outcomes, key = asyncio.run(scenario(app))
+
+    assert response.status_code == 503
+    assert_is_envelope(response, ErrorCode.NOT_READY)
+    assert seen == []
+    # A database failure is not a recorded outcome: no row, as before P6-C6.
+    assert outcomes == []
+    log = captured_log_text(caplog)
+    assert f"reserving for an answer call did not complete ({described}); " in log
+    assert f"database unreachable ({described})" in log
+    assert "POST /ask 503" in log
+    for secret in (DATABASE_CANARY, QUESTION_CANARY, key, PLACEHOLDER_KEY):
+        assert secret not in log, secret
+        assert secret not in response.text, secret
