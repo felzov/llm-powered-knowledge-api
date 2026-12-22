@@ -186,10 +186,10 @@ class DocumentService:
         try:
             vectors = await self._embedder.embed_documents([chunk.text for chunk in chunks])
         except ProviderTimeoutError:
-            logger.warning("embedding timed out; nothing stored")
+            logger.warning("embedding timed out; nothing stored or changed")
             raise DomainError(ErrorCode.PROVIDER_TIMEOUT) from None
         except ProviderError as error:
-            logger.warning("embedding failed (%s); nothing stored", type(error).__name__)
+            logger.warning("embedding failed (%s); nothing stored or changed", type(error).__name__)
             raise DomainError(ErrorCode.PROVIDER_UNAVAILABLE) from None
         dimension = self._embedder.dimension
         # One `try` for every check of the output: an answer that is not a list of number lists

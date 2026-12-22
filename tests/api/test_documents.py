@@ -103,6 +103,8 @@ def test_the_upload_route_is_described_for_the_generated_documentation() -> None
         ("GET", "/documents/3f2b8c1e-5a4d-4e6f-9a7b-0c1d2e3f4a5b"),
         ("DELETE", f"/documents/{CANARY}"),
         ("DELETE", "/documents/3f2b8c1e-5a4d-4e6f-9a7b-0c1d2e3f4a5b"),
+        ("PUT", f"/documents/{CANARY}"),
+        ("PUT", "/documents/3f2b8c1e-5a4d-4e6f-9a7b-0c1d2e3f4a5b"),
     ],
 )
 def test_reading_and_deleting_need_a_key_before_anything_else_is_looked_at(
@@ -128,6 +130,12 @@ def test_the_read_and_delete_routes_are_described_for_the_generated_documentatio
     one = paths["/documents/{document_id}"]
     assert {"200", "401", "404"} <= set(one["get"]["responses"])
     assert {"204", "401", "404"} <= set(one["delete"]["responses"])
+    update = one["put"]
+    assert {"200", "401", "404", "413", "415", "422", "503", "504"} <= set(update["responses"])
+    assert set(update["requestBody"]["content"]) == {"text/markdown", "text/plain"}
+    # The title travels in a header; there is no groups header to send.
+    headers = [h for h in update["parameters"] if h["in"] == "header"]
+    assert [(h["name"], h["required"]) for h in headers] == [("Document-Title", True)]
     schemas = send(make_app(), "GET", "/openapi.json").json()["components"]["schemas"]
     # Exactly this, so the text cannot be added under any name without this test changing.
     assert set(schemas["DocumentOut"]["properties"]) == {
@@ -139,4 +147,11 @@ def test_the_read_and_delete_routes_are_described_for_the_generated_documentatio
         "version",
         "groups",
         "created_at",
+    }
+    # An update answers ids and numbers, never the text or the title it was sent.
+    assert set(schemas["DocumentUpdated"]["properties"]) == {
+        "id",
+        "version",
+        "checksum_sha256",
+        "byte_size",
     }
