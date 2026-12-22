@@ -144,6 +144,13 @@ def importers_of(module: str) -> set[str]:
     return {name for name, source in SOURCES.items() if re.search(pattern, source, re.MULTILINE)}
 
 
+def test_only_the_document_service_reaches_the_chunk_writer() -> None:
+    # `delete_document_chunks` and `insert_chunks` check no access themselves: their one caller
+    # runs them after the statement that checks and locks the document. Widened on purpose when
+    # another caller needs them (the re-index, P7 S4).
+    assert importers_of("knowledge_api.data.chunks") == {"src/knowledge_api/services/documents.py"}
+
+
 def test_only_the_eval_loader_reaches_the_inventory() -> None:
     assert importers_of("knowledge_api.data.inventory") == {EVAL_LOAD}
     # And the loader only from the eval scripts (load, and the run's check before it starts):
