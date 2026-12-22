@@ -34,6 +34,9 @@ def test_defaults_point_at_the_local_compose_database() -> None:
     # the model's 512-token limit. Change it only with a new measurement.
     assert loaded.chunk_max_chars == 1000
     assert loaded.max_chunks_per_document == 200
+    # Assumptions (ADR 0005): one answer within 60 s, at most 3 attempts.
+    assert loaded.ask_deadline_s == 60.0
+    assert loaded.ask_max_attempts == 3
 
 
 def test_values_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -100,12 +103,35 @@ def test_a_malformed_url_is_refused_without_quoting_it(url: str) -> None:
         "chunk_max_chars",
         "max_chunks_per_document",
         "embed_timeout_s",
+        "ask_deadline_s",
+        "ask_max_attempts",
     ],
 )
 @pytest.mark.parametrize("value", [0, -1])
 def test_a_timeout_or_limit_must_be_positive(field: str, value: int) -> None:
     with pytest.raises(ValidationError):
         settings(**{field: value})
+
+
+@pytest.mark.parametrize("value", ["inf", "-inf", "nan"])
+def test_the_ask_deadline_must_be_finite(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    # `inf` would switch the deadline off. The error names the setting, not what was given.
+    monkeypatch.setenv("ASK_DEADLINE_S", value)
+
+    with pytest.raises(ValidationError) as caught:
+        settings()
+
+    assert "ask_deadline_s" in str(caught.value)
+    assert f"input_value='{value}'" not in str(caught.value)
+
+
+def test_the_retry_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ASK_DEADLINE_S", "45.5")
+    monkeypatch.setenv("ASK_MAX_ATTEMPTS", "1")
+
+    loaded = settings()
+
+    assert (loaded.ask_deadline_s, loaded.ask_max_attempts) == (45.5, 1)
 
 
 def test_a_local_env_file_is_read_and_its_unknown_keys_are_ignored(

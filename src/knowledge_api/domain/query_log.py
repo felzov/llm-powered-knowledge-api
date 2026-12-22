@@ -14,14 +14,17 @@ from knowledge_api.domain.errors import ErrorCode
 
 ANSWERED: Final = "answered"
 
-# Every outcome a row can have: an answer, an abstention's reason, or the provider error that
-# ended the request. Migration 0003 checks the column against the same list.
+# Every outcome a row can have: an answer, an abstention's reason, the provider error that
+# ended the request, or a budget that did not allow the call. Migration 0004 checks the column
+# against the same list.
 OUTCOMES: Final = frozenset(
     {
         ANSWERED,
         *(reason.value for reason in ReasonCode),
         ErrorCode.PROVIDER_UNAVAILABLE.value,
         ErrorCode.PROVIDER_TIMEOUT.value,
+        ErrorCode.PROVIDER_ERROR.value,
+        ErrorCode.BUDGET_EXCEEDED.value,
     }
 )
 
@@ -38,8 +41,9 @@ class QueryLogEntry:
     cited_chunk_ids: tuple[UUID, ...]
     # Citations the model gave that failed verification.
     rejected_citations: int
-    # Set when the model was asked, None when the request ended before (no evidence, or the
-    # question could not be embedded).
+    # Set once the request got as far as the model: asked, or refused by the budget just before
+    # (`budget_exceeded`: which model was refused). None when it ended earlier (no evidence, or
+    # the question could not be embedded).
     prompt_version: str | None
     model_id: str | None
     latency_ms: int

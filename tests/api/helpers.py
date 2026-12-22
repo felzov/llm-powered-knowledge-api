@@ -68,7 +68,8 @@ def app_log_text(caplog: pytest.LogCaptureFixture) -> str:
     each URL it requests.
     """
     formatter = logging.Formatter()
-    records = [r for r in caplog.records if not r.name.startswith(("httpx", "httpcore"))]
+    # By exact top-level name: `httpx2` (the provider SDK's client) is not the test's client.
+    records = [r for r in caplog.records if r.name.split(".", 1)[0] not in ("httpx", "httpcore")]
     for record in records:
         assert record.exc_info is None, f"{record.name} logged a traceback with its message"
     return "\n".join(formatter.format(record) for record in records)

@@ -15,6 +15,8 @@ from knowledge_api.eval.budget import (
 )
 from knowledge_api.providers.errors import (
     ModelOutputError,
+    ProviderRejectedError,
+    ProviderReplyError,
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
@@ -129,7 +131,15 @@ def test_a_reply_outside_the_schema_is_charged_its_reported_usage() -> None:
     assert budget.spent == pytest.approx(0.006)
 
 
-@pytest.mark.parametrize("error", [ProviderTimeoutError(), ProviderUnavailableError()])
+@pytest.mark.parametrize(
+    "error",
+    [
+        ProviderTimeoutError(),
+        ProviderUnavailableError(),
+        ProviderRejectedError(),
+        ProviderReplyError(),
+    ],
+)
 def test_a_failed_call_without_usage_is_charged_its_worst_case(error: Exception) -> None:
     budget = Budget(cap=1.0, prices=PRICES, max_tokens=100)
     fake = FakeAnswerModel([error])  # type: ignore[list-item]

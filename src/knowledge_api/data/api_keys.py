@@ -35,6 +35,7 @@ _UPSERT_TENANT: Final = text(
     "INSERT INTO tenants (slug) VALUES (:slug) "
     "ON CONFLICT (slug) DO UPDATE SET slug = EXCLUDED.slug RETURNING id"
 )
+_SELECT_TENANT_ID: Final = text("SELECT id FROM tenants WHERE slug = :slug")
 _UPSERT_GROUP: Final = text(
     "INSERT INTO groups (tenant_id, slug) VALUES (:tenant_id, :slug) "
     "ON CONFLICT (tenant_id, slug) DO UPDATE SET slug = EXCLUDED.slug RETURNING id"
@@ -100,6 +101,11 @@ async def select_key(connection: AsyncConnection, public_id: str) -> StoredKey |
 
 async def upsert_tenant(connection: AsyncConnection, slug: str) -> UUID:
     return UUID(str((await connection.execute(_UPSERT_TENANT, {"slug": slug})).scalar_one()))
+
+
+async def select_tenant_id(connection: AsyncConnection, slug: str) -> UUID | None:
+    tenant_id = (await connection.execute(_SELECT_TENANT_ID, {"slug": slug})).scalar_one_or_none()
+    return None if tenant_id is None else UUID(str(tenant_id))
 
 
 async def upsert_group(connection: AsyncConnection, tenant_id: UUID, slug: str) -> UUID:

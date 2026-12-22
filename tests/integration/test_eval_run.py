@@ -17,7 +17,12 @@ from knowledge_api.domain.query_log import QueryLogEntry
 from knowledge_api.eval.budget import Budget, Prices
 from knowledge_api.eval.metrics import ReplyKind, Section, run_failures
 from knowledge_api.eval.schema import GoldenSet, load_golden_set
-from knowledge_api.providers.errors import ProviderTimeoutError
+from knowledge_api.providers.errors import (
+    ProviderError,
+    ProviderRejectedError,
+    ProviderReplyError,
+    ProviderTimeoutError,
+)
 from knowledge_api.providers.fakes import FakeEmbedder
 from knowledge_api.providers.protocols import (
     AnswerRequest,
@@ -68,10 +73,16 @@ class QuotingModel:
 
     model_id = "fake-quoting-model-v1"
 
-    def __init__(self, usage: Usage = USAGE, failures: Sequence[int] = ()) -> None:
+    def __init__(
+        self,
+        usage: Usage = USAGE,
+        failures: Sequence[int] = (),
+        fault: type[ProviderError] = ProviderTimeoutError,
+    ) -> None:
         self.requests: list[AnswerRequest] = []
         self._usage = usage
         self._failures = set(failures)
+        self._fault = fault
 
     @property
     def calls(self) -> int:
@@ -80,7 +91,7 @@ class QuotingModel:
     async def answer(self, request: AnswerRequest) -> ModelReply:
         self.requests.append(request)
         if self.calls in self._failures:
-            raise ProviderTimeoutError
+            raise self._fault()
         first = request.sources[0]
         return ModelReply(
             stop_reason=StopReason.END_TURN,
@@ -313,6 +324,32 @@ def test_a_provider_failure_is_an_error_reply_and_charged_its_worst_case(
         assert first.entry is not None and first.entry.entry.outcome == "provider_timeout"
         assert first.charge is not None and first.charge.usage is None
         assert first.charge.cost == first.charge.estimate
+
+    run_with_engine(settings, body)
+
+
+@pytest.mark.parametrize(
+    "fault", [ProviderRejectedError, ProviderReplyError], ids=["rejected", "unreadable-reply"]
+)
+def test_a_502_provider_error_is_a_recorded_error_reply_and_the_run_goes_on(
+    settings: Settings, fault: type[ProviderError]
+) -> None:
+    # Migration 0004 lets `query_log` hold `provider_error`, so a 502 is scored like a 503 / 504
+    # (an error reply, exit 4) instead of stopping the run (P6 S1 carry-forward).
+    async def body(engine: AsyncEngine) -> None:
+        passes = await loaded(engine)
+        model = QuotingModel(failures=[2], fault=fault)
+
+        run = await answers(engine, passes, model, repeats=1)
+
+        assert run.complete and run.unrecorded == 0
+        failed = run.asks[1]
+        assert failed.case_id == passes[1].case.id
+        assert failed.reply is not None and failed.reply.kind is ReplyKind.ERROR
+        assert failed.entry is not None and failed.entry.entry.outcome == "provider_error"
+        # The eval's own guard charges every failure without usage its worst case.
+        assert failed.charge is not None and failed.charge.cost == failed.charge.estimate
+        assert model.calls == len(passes)
 
     run_with_engine(settings, body)
 

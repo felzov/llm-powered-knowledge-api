@@ -8,8 +8,13 @@ prints the full path, is switched off (`make run`).
 An exception no handler caught is logged here as its type and the stack frames, without its
 message: a message can quote request or database values. A database error also shows
 PostgreSQL's error code, so an outage can be told from a bug. The client gets the
-`internal_error` envelope. Starlette's default would re-raise it, and the server would then log
-the full message.
+`internal_error` envelope, except when the database is out of reach (refused, lost, no free
+pooled connection; `data.errors.is_database_unreachable`): that is 503 `not_ready` (P6-C6),
+logged under its own first line, `database unreachable`, with the frames all the same. The
+check goes by type, so a stray `OSError` from a bug would be labelled an outage, and an
+exhausted pool is usually this application's own doing: the frames are what tells them apart,
+and which statement a lost connection was running. Starlette's default would re-raise the
+exception, and the server would then log the full message.
 
 A client that goes away while its request is being read is not a server error: it is logged as
 one INFO line, nothing is sent, and the access line shows no status.
@@ -24,7 +29,7 @@ from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from knowledge_api.api.errors import error_response
-from knowledge_api.data.errors import describe_error
+from knowledge_api.data.errors import describe_error, is_database_unreachable
 from knowledge_api.domain.errors import ErrorCode
 
 access_logger = logging.getLogger("knowledge_api.access")
@@ -73,16 +78,23 @@ class RequestLogMiddleware:
             await send(message)
 
         try:
-            failed = await _fails(self._app, scope, receive, send_and_record, "unhandled")
-            if failed and status_code is None:
-                failed = await _fails(
-                    error_response(ErrorCode.INTERNAL_ERROR),
+            error = await _fails(
+                self._app, scope, receive, send_and_record, "unhandled", from_app=True
+            )
+            if error is not None and status_code is None:
+                code = (
+                    ErrorCode.NOT_READY
+                    if is_database_unreachable(error)
+                    else ErrorCode.INTERNAL_ERROR
+                )
+                error = await _fails(
+                    error_response(code),
                     scope,
                     receive,
                     send_and_record,
                     "could not send the error response:",
                 )
-            if failed:
+            if error is not None:
                 raise ResponseIncompleteError
         finally:
             access_logger.info(
@@ -95,16 +107,32 @@ class RequestLogMiddleware:
             )
 
 
-async def _fails(app: ASGIApp, scope: Scope, receive: Receive, send: Send, what: str) -> bool:
-    """Run `app`; if it raises, log the exception's type and frames and return True."""
+async def _fails(
+    app: ASGIApp,
+    scope: Scope,
+    receive: Receive,
+    send: Send,
+    what: str,
+    *,
+    from_app: bool = False,
+) -> Exception | None:
+    """Run `app`; if it raises, log the exception without its message and return it.
+
+    Only the application's own exception (`from_app`) is checked for an unreachable database:
+    an OS error while sending the error response is the client's connection, not the database.
+    """
     try:
         await app(scope, receive, send)
     except ClientDisconnect:
         # The caller hung up mid-request. There is nobody to answer and nothing to fix.
         logger.info("client disconnected before the request was read")
-        return False
+        return None
     except Exception as exc:
+        # Frames are file, line, function and source line: code locations, no values.
         frames = "".join(traceback.format_tb(exc.__traceback__))
-        logger.error("%s %s\n%s", what, describe_error(exc), frames)
-        return True
-    return False
+        if from_app and is_database_unreachable(exc):
+            logger.error("database unreachable (%s)\n%s", describe_error(exc), frames)
+        else:
+            logger.error("%s %s\n%s", what, describe_error(exc), frames)
+        return exc
+    return None

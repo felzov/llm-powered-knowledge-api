@@ -12,7 +12,9 @@ from starlette.requests import Request
 from starlette.types import Message, Receive, Scope, Send
 
 from knowledge_api.api.request_log import RequestLogMiddleware, ResponseIncompleteError
-from tests.api.helpers import app_log_text, make_app, send
+from knowledge_api.domain.api_keys import generate_key
+from knowledge_api.domain.errors import ErrorCode
+from tests.api.helpers import app_log_text, assert_is_envelope, make_app, send
 
 SENTINEL = "SENTINEL-input-90ae"  # gitleaks:allow
 ACCESS_LOGGER = "knowledge_api.access"
@@ -182,6 +184,78 @@ def test_a_database_error_is_logged_with_its_error_code_and_without_its_message(
     assert "unhandled sqlalchemy.exc.OperationalError:57014" in logged
     assert SENTINEL not in logged
     assert SENTINEL not in response.text
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("GET", "/documents", None),
+        ("POST", "/search", {"query": SENTINEL}),
+        ("POST", "/ask", {"question": SENTINEL}),
+    ],
+)
+def test_a_database_that_refuses_connections_answers_503_not_ready(
+    caplog: pytest.LogCaptureFixture, method: str, path: str, body: dict[str, str] | None
+) -> None:
+    # A real refused connection: `make_app` points the engine at a port nothing listens on, and
+    # the key lookup is the first statement of every one of these routes (P6-C6).
+    key = generate_key().plaintext
+
+    with caplog.at_level(logging.DEBUG):
+        response = send(
+            make_app(), method, path, json=body, headers={"Authorization": f"Bearer {key}"}
+        )
+
+    assert response.status_code == 503
+    assert_is_envelope(response, ErrorCode.NOT_READY)
+    logged = app_log_text(caplog)
+    (line,) = [r for r in caplog.records if r.name == "knowledge_api.api.request_log"]
+    assert line.levelno == logging.ERROR
+    # A first line naming the cause, then the frames: a misclassified bug, an exhausted pool
+    # or the statement a connection was lost in can still be found (decided 2026-12-22).
+    first, frames = line.getMessage().split("\n", 1)
+    assert re.fullmatch(r"database unreachable \((\w+\.)*\w+(:\w{5})?\)", first)
+    assert 'File "' in frames
+    assert re.fullmatch(rf"{method} {path} 503 {DURATION}", access_lines(caplog)[-1])
+    for secret in (key, SENTINEL):
+        assert secret not in logged
+        assert secret not in response.text
+
+
+def test_a_lost_connection_answers_503_and_a_statement_timeout_stays_500(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class DriverError(Exception):
+        def __init__(self, sqlstate: str) -> None:
+            super().__init__(SENTINEL)
+            self.sqlstate = sqlstate
+
+    app = make_app()
+
+    async def lost() -> None:
+        raise OperationalError(f"SELECT '{SENTINEL}'", {}, DriverError("08006"))
+
+    async def slow() -> None:
+        raise OperationalError(f"SELECT '{SENTINEL}'", {}, DriverError("57014"))
+
+    app.add_api_route("/probe/lost", lost, methods=["GET"])
+    app.add_api_route("/probe/slow", slow, methods=["GET"])
+
+    with caplog.at_level(logging.DEBUG):
+        lost_response = send(app, "GET", "/probe/lost")
+        slow_response = send(app, "GET", "/probe/slow")
+
+    assert_is_envelope(lost_response, ErrorCode.NOT_READY)
+    assert lost_response.status_code == 503
+    assert_is_envelope(slow_response, ErrorCode.INTERNAL_ERROR)
+    assert slow_response.status_code == 500
+    logged = app_log_text(caplog)
+    # Its frames name the code that was running when the connection went.
+    assert "database unreachable (sqlalchemy.exc.OperationalError:08006)\n" in logged
+    assert ", in lost\n" in logged
+    # A slow query is a bug to find: logged with its frames, as before.
+    assert "unhandled sqlalchemy.exc.OperationalError:57014\n" in logged
+    assert SENTINEL not in logged
 
 
 HTTP_SCOPE: Scope = {"type": "http", "method": "GET", "path": "/", "headers": []}

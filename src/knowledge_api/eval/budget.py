@@ -11,24 +11,23 @@ and then no later call is made.
 What a call cost is what the provider reported. A call that failed without reporting usage (a
 timeout, a dropped connection) may still have been billed, so it is charged its worst case: the
 total can only reach the cap early, never pass it unnoticed.
+
+The estimate and the price arithmetic are `domain/cost.py`'s, shared with the API's budgets:
+costs are computed in whole micro-USD and only shown here in USD.
 """
 
-import math
 from dataclasses import dataclass
-from typing import Final
 
-from knowledge_api.domain.prompt import build_prompt
+from knowledge_api.domain import cost as domain_cost
+from knowledge_api.domain.cost import CHARS_PER_TOKEN as CHARS_PER_TOKEN
+from knowledge_api.domain.cost import MICRO_USD_PER_USD, TokenPrices
 from knowledge_api.providers.errors import ModelOutputError
 from knowledge_api.providers.protocols import AnswerModel, AnswerRequest, ModelReply, Usage
-
-# An assumption (ADR 0004, rule 7): English prose runs nearer 4 characters per token, so 2 leaves
-# room for the answer schema and the request framing, which the prompt text does not include.
-CHARS_PER_TOKEN: Final = 2
 
 
 @dataclass(frozen=True, slots=True)
 class Prices:
-    """USD per million tokens."""
+    """USD per million tokens, as recorded in a run record. Whole numbers (`domain/cost.py`)."""
 
     input_per_mtok: float
     output_per_mtok: float
@@ -36,19 +35,21 @@ class Prices:
     def __post_init__(self) -> None:
         if self.input_per_mtok < 0 or self.output_per_mtok < 0:
             raise ValueError("prices cannot be negative")
+        self.per_token()
+
+    def per_token(self) -> TokenPrices:
+        return TokenPrices.from_usd_per_mtok(self.input_per_mtok, self.output_per_mtok)
 
     def cost(self, usage: Usage) -> float:
-        return (
-            usage.input_tokens * self.input_per_mtok + usage.output_tokens * self.output_per_mtok
-        ) / 1_000_000
+        micro_usd = self.per_token().cost(usage.input_tokens, usage.output_tokens)
+        return micro_usd / MICRO_USD_PER_USD
 
 
 def estimated_input_tokens(request: AnswerRequest) -> int:
     """The request's input tokens, estimated from the prompt the adapter would send."""
-    prompt = build_prompt(
+    return domain_cost.estimated_input_tokens(
         request.question, [(source.id, source.text) for source in request.sources]
     )
-    return math.ceil((len(prompt.system) + len(prompt.user)) / CHARS_PER_TOKEN)
 
 
 def worst_case_cost(request: AnswerRequest, prices: Prices, max_tokens: int) -> float:

@@ -99,7 +99,9 @@ the auth dependency and the document endpoints in the rest of phase 2, each with
   driver's own logging and PostgreSQL's server log are not covered.
 - **A database outage during a request.** It is answered with a 500 `internal_error`, the same
   as a bug, although `/ready` reports 503 at that moment. The log line names the exception type
-  and PostgreSQL's error code, so an operator can tell them apart; a client cannot.
+  and PostgreSQL's error code, so an operator can tell them apart; a client cannot. *Updated
+  2026-12-21:* a database out of reach is now 503 `not_ready` (ADR 0005, rule 7); a slow or
+  failing query is still a 500.
 - **Database roles.** The application connects as one role that can read every tenant's rows;
   rule 1 is enforced by the application's queries, not by the database (see the first
   alternative).

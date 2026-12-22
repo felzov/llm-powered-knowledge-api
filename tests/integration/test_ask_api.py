@@ -22,6 +22,8 @@ from knowledge_api.domain.citations import CitedQuote
 from knowledge_api.domain.errors import MESSAGES, ErrorCode
 from knowledge_api.providers.errors import (
     ProviderError,
+    ProviderRejectedError,
+    ProviderReplyError,
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
@@ -298,6 +300,35 @@ def test_a_provider_failure_is_an_error_response_and_is_recorded(
     assert response.status_code == status
     assert response.json() == envelope(code)
     assert logged == [code.value]
+    assert QUESTION_CANARY not in captured_log_text(caplog)
+
+
+@pytest.mark.parametrize(
+    "fault", [ProviderRejectedError(), ProviderReplyError()], ids=["rejected", "unreadable-reply"]
+)
+def test_a_refused_request_or_unreadable_reply_is_a_502_provider_error(
+    fault: ProviderError,
+    db_settings_for: Callable[..., Settings],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    model = FakeAnswerModel([fault])
+
+    async def scenario(
+        client: httpx.AsyncClient, engine: AsyncEngine, app: FastAPI
+    ) -> tuple[httpx.Response, list[str]]:
+        key = await issue_key(engine, tenant="acme", principal="alice", groups=["staff"])
+        await upload(client, key)
+        return await ask(client, key, RESTART.text + QUESTION_CANARY), await outcomes(engine)
+
+    with capturing_all_logs(caplog):
+        response, logged = run_api(
+            db_settings_for(ask_min_score=-1.0), scenario, answer_model=model
+        )
+
+    assert response.status_code == 502
+    assert response.json() == envelope(ErrorCode.PROVIDER_ERROR)
+    assert model.calls == 1
+    assert logged == ["provider_error"]
     assert QUESTION_CANARY not in captured_log_text(caplog)
 
 

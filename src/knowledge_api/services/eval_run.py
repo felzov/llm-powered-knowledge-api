@@ -49,7 +49,13 @@ from knowledge_api.providers.protocols import AnswerModel, AnswerRequest, Embedd
 from knowledge_api.services.ask import AskService
 from knowledge_api.services.search import checked_query_vector
 
-_PROVIDER_ERRORS = (ErrorCode.PROVIDER_UNAVAILABLE, ErrorCode.PROVIDER_TIMEOUT)
+# The provider failures the service records in `query_log` (503, 504, 502): scored as an error
+# reply, which makes the run exit 4. Anything else stops the run.
+_PROVIDER_ERRORS = (
+    ErrorCode.PROVIDER_UNAVAILABLE,
+    ErrorCode.PROVIDER_TIMEOUT,
+    ErrorCode.PROVIDER_ERROR,
+)
 
 
 class HarnessError(Exception):
@@ -193,7 +199,9 @@ async def run_answers(
     if not budget.allows(estimate):
         raise RunRefusedError(estimate, budget.cap)
 
-    service = AskService(engine, embedder, BudgetedModel(model, budget), min_score=min_score)
+    # The run's own cap, one attempt per ask; never a tenant budget or retries (PLAN P6 non-goal).
+    budgeted = BudgetedModel(model, budget)
+    service = AskService(engine, embedder, lambda principal: budgeted, min_score=min_score)
     results: list[CaseResult] = []
     asks: list[AskOutcome] = []
     complete = True

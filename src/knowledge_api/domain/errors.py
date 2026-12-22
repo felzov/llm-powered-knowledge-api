@@ -7,7 +7,7 @@ Pydantic's `model_construct` skips all validation: error responses are built onl
 `ErrorEnvelope.for_code`, which the API's error handler (phase 2) is tested to use.
 
 These are the codes the architecture already names; the values are a public, stable contract.
-Later phases add theirs (for example `provider_error`, a 502, in phase 6).
+Later phases add theirs; `provider_error` came with phase 6 (ADR 0005).
 """
 
 from enum import StrEnum
@@ -31,6 +31,7 @@ class ErrorCode(StrEnum):
     BUDGET_EXCEEDED = "budget_exceeded"
     PROVIDER_UNAVAILABLE = "provider_unavailable"
     PROVIDER_TIMEOUT = "provider_timeout"
+    PROVIDER_ERROR = "provider_error"
     NOT_READY = "not_ready"
     INTERNAL_ERROR = "internal_error"
 
@@ -55,6 +56,9 @@ MESSAGES: dict[ErrorCode, str] = {
     ErrorCode.BUDGET_EXCEEDED: "the usage budget for this period is exhausted",
     ErrorCode.PROVIDER_UNAVAILABLE: "the model provider is unavailable, try again later",
     ErrorCode.PROVIDER_TIMEOUT: "the model provider did not answer in time",
+    # Not "try again": the provider refused the request, or its reply could not be read, and
+    # the same request would most likely fail the same way.
+    ErrorCode.PROVIDER_ERROR: "the model provider could not handle the request",
     # Why it is not ready (database down, migration missing) is logged, never returned.
     ErrorCode.NOT_READY: "not ready",
     ErrorCode.INTERNAL_ERROR: "internal error",

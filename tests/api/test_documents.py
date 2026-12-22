@@ -58,7 +58,7 @@ def test_an_anonymous_caller_learns_nothing_about_what_else_is_wrong() -> None:
     assert_is_envelope(response, ErrorCode.UNAUTHORIZED)
 
 
-def test_a_database_outage_during_authentication_is_a_500_without_the_key(
+def test_a_database_outage_during_authentication_is_a_503_without_the_key(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     key = generate_key().plaintext
@@ -67,10 +67,11 @@ def test_a_database_outage_during_authentication_is_a_500_without_the_key(
     with caplog.at_level(logging.DEBUG):
         response = send(make_app(), "POST", "/documents", content=BODY, headers=headers)
 
-    assert response.status_code == 500
-    assert_is_envelope(response, ErrorCode.INTERNAL_ERROR)
+    # An outage, not a bug: 503 `not_ready` since P6-C6 (it was 500 until 2026-12-21).
+    assert response.status_code == 503
+    assert_is_envelope(response, ErrorCode.NOT_READY)
     logged = app_log_text(caplog)
-    assert "POST /documents 500" in logged
+    assert "POST /documents 503" in logged
     for secret in (key, key.rsplit("_", 1)[1], CANARY):
         assert secret not in logged
         assert secret not in response.text

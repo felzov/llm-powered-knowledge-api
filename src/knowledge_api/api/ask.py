@@ -4,10 +4,10 @@ The response is the answer contract (`domain/answers.py`): `answered`, with text
 one citation the server verified, or `abstained`, with a reason. The answer's text is escaped
 Markdown (ADR 0003, rule 8): `\\`, `[`, `]`, `<`, `>` and `&` carry a backslash, so no link or
 image forms when it is rendered; a client that shows it as plain text shows the backslashes.
-A provider failure is an error response (503 / 504), not an abstention.
+A provider failure is an error response (502 / 503 / 504), not an abstention.
 
 As for search, the body is read by the route after the caller is authenticated, up to a small
-cap. Until a real model is wired in (phase 6) the app's model always abstains.
+cap. The model is the abstaining fake unless `ANSWER_MODEL=anthropic` (`main.py`).
 """
 
 from typing import Final
@@ -41,6 +41,7 @@ _ASK_OPENAPI: Final[dict[str, object]] = {
             status.HTTP_401_UNAUTHORIZED,
             status.HTTP_413_CONTENT_TOO_LARGE,
             status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status.HTTP_502_BAD_GATEWAY,
             status.HTTP_503_SERVICE_UNAVAILABLE,
             status.HTTP_504_GATEWAY_TIMEOUT,
         )
