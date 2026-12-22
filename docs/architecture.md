@@ -88,6 +88,7 @@ sequenceDiagram
 | 5 | Reply does not match the schema | 200 abstained `invalid_model_output` | Phase 4 |
 | 5 | Model says the sources do not answer it | 200 abstained `insufficient_evidence` | Phase 4 |
 | 6 | No citation survives verification | 200 abstained `no_verified_citation` | Phase 4 |
+| any | Database out of reach (refused, lost, no pooled connection, shutting down) | 503 `not_ready`, logged with type, SQLSTATE and frames; a slow or failing query stays 500 (ADR 0005, rule 7) | Phase 6 |
 | 7 | Process dies after reserving, or settling fails | The reservation stays until the period resets or `make budget … RELEASE=1` (fail closed; documented limitation) | Phase 6 |
 
 Errors use one envelope, `{"error": {"code": ..., "message": ...}}`. Each code has one fixed
@@ -205,4 +206,4 @@ The rules every phase keeps, and the tests that will prove them:
 | A citation is returned only if the server verified it | Verifier unit tests; abstention when none survives | Phases 1, 4 |
 | Deleted means unretrievable once the delete commits | Delete, then search and ask | Phase 7 |
 | Every provider call has a timeout, bounded retries, a token cap and a budget reservation | Fault-mode tests with fake providers | Phase 6 |
-| No document text, question, prompt or key in logs, errors or `query_log` | Canary strings across the API test suite | Phase 6 (errors: phase 1) |
+| No document text, question, prompt or key in logs, errors or `query_log` | Canary strings across the API test suite; `tests/integration/test_log_audit.py` at DEBUG over the phase 6 paths | Phase 6 (errors: phase 1) |

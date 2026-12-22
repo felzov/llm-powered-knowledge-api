@@ -5,6 +5,7 @@
   0.0095 USD at list price, 3 of 3 citations verified). One easy question checks the plumbing,
   not answer quality (phase 5).
 - **Date:** 2026-12-13 (proposed), 2026-12-14 (accepted)
+- **Updated:** 2026-12-21 (provider failures and budgets: see the update below)
 
 ## Context
 
@@ -139,3 +140,13 @@ Four things constrain it:
   the model would most likely abstain anyway.
 - **Storing questions in `query_log`:** easier debugging, but a log of everything every caller
   asked, which CONTEXT.md rules out by default.
+
+## Update 2026-12-21: provider failures, retries and budgets
+
+[ADR 0005](0005-provider-failures-and-budgets.md), Accepted 2026-12-21, replaces two parts of
+this decision. Rule 10's "any error status → `provider_unavailable`" is now four failures
+told apart (a rejected request or an unreadable reply is 502 `provider_error`), and the one
+attempt is wrapped in bounded retries, each attempt reserved against the tenant's budget. The
+sentence "until budgets exist (phase 6) the app does not use the adapter" no longer holds:
+with `ANSWER_MODEL=anthropic` the served app answers through it (phase 6). The rest of this
+ADR stands.

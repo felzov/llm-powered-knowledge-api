@@ -1,7 +1,10 @@
 # ADR 0005 — Provider failures, retries and cost budgets
 
-- **Status:** Proposed
-- **Date:** 2026-12-18
+- **Status:** Accepted 2026-12-21, after one real `/ask` through the served app
+  (`docs/measurements/ask-api.txt`: 200 answered in 4.5 s, one attempt, 1,190 input and 247
+  output tokens charged 0.0097 USD, the reservation settled to exactly that, 3 of 3 citations
+  verified). One easy question checks the plumbing, not quality or latency.
+- **Date:** 2026-12-18 (proposed), 2026-12-21 (accepted)
 
 ## Context
 
@@ -75,6 +78,17 @@ actual cost.
 6. **The model's cost settings stay constants** next to `MODEL_ID` (`MAX_TOKENS`, `EFFORT`,
    prices): they are part of what the model is asked and of every eval record, not deployment
    settings.
+7. **A database out of reach is 503 `not_ready`, not 500** (P6-C6, decided 2026-12-21): a
+   refused or timed-out connection, no free pooled connection, a connection found dead, and
+   the SQLSTATEs that say so (class 08, 57P01–57P03, 53300); `data/errors.py`
+   `is_database_unreachable`, applied by the request log middleware to whatever a request
+   raised. It is logged at ERROR as `database unreachable` with the type and SQLSTATE, then
+   the stack frames like any unhandled error (decided 2026-12-22): the check goes by type, so a
+   stray `OSError` from a bug would be counted as an outage, and an exhausted pool is usually
+   this application's own doing; the frames tell them apart. During an `/ask` reservation the
+   budget wrapper logs its own line first, and the reservation may be held (rule 4). A
+   statement timeout (57014) and every other database error stay 500 `internal_error`: they
+   point at a query, and retrying later would meet the same query.
 
 ## Consequences
 
@@ -114,6 +128,10 @@ actual cost.
   carry-over).
 - `spent` can end above the limit: a reply can cost more than its estimate, and what it cost is
   recorded. Only reserving checks the limit.
+- A reserve that fails because the database is out of reach is now a 503 like any other
+  request that needs the database; like any database failure before the answer, it writes no
+  `query_log` row (there is nowhere to write it), and the provider is not called
+  (`test_served_answer_model.py`).
 - The SDK still validates replies strictly, so a new value in the API (a stop reason, a block
   type) is a 502 until the SDK is upgraded; ADR 0003 accepted that, and budgets now charge it.
 

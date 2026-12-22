@@ -7,7 +7,7 @@ only from documents the caller is allowed to read, with citations the server has
 the retrieved text, or abstains when the documents do not contain the answer. Retrieval and answer
 quality are measured against a versioned golden set.
 
-> **Status: phase 5 of 8 (evaluation). The API authenticates API keys; stores, lists,
+> **Status: phase 6 of 8 (guardrails). The API authenticates API keys; stores, lists,
 > describes and deletes documents (`/documents`), chunking and embedding each upload; searches
 > the documents a caller may read (`/search`); and takes questions (`/ask`), next to `/health`,
 > `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`, `/openapi.json`). Embedding
@@ -26,7 +26,9 @@ FastAPI, Alembic, Docker Compose, pytest, Ruff, mypy, uv, GitHub Actions, a loca
 before choosing: [ADR 0001](docs/adr/0001-retrieval-storage-providers-chunking.md). Who may read
 what, how API keys are stored and why errors never quote the request:
 [ADR 0002](docs/adr/0002-access-control-and-api-keys.md). How answers are measured:
-[ADR 0004](docs/adr/0004-evaluation-method.md).
+[ADR 0004](docs/adr/0004-evaluation-method.md). How provider failures and spending are bounded:
+[ADR 0005](docs/adr/0005-provider-failures-and-budgets.md); what fails how is listed under
+[Failure modes and limits](#failure-modes-and-limits).
 
 ## Getting started
 
@@ -243,14 +245,16 @@ whole number from 1 to 10 (default `ASK_TOP_K`, 5). Body rules are as for search
 | 401 `unauthorized` | as for search; the body is not read before the key is checked |
 | 413 `payload_too_large` | a body over 16 KiB |
 | 422 `invalid_request` | no or blank `question`, a longer one, `k` out of range or not a JSON integer (`null` too), or any other field |
+| 429 `budget_exceeded` | with the real model: the tenant has no budget for this month, or not enough left for one attempt's worst case; the model is not called |
 | 502 `provider_error` | the model provider refused the request, or its reply could not be read; asking again would not help |
 | 503 `provider_unavailable` | the embedder or the model failed (rate limit, overload, 5xx, no connection) |
 | 504 `provider_timeout` | the embedder or the model did not answer in time |
+| 503 `not_ready` | the database is out of reach (any route that needs it) |
 
-Every valid question that gets an answer, an abstention or a 502 / 503 / 504 is recorded in
-`query_log` with ids, the outcome, counts, the prompt version, the model and tokens, never the
+Every valid question that gets an answer, an abstention or a 429 / 502 / 503 / 504 is recorded
+in `query_log` with ids, the outcome, counts, the prompt version, the model and tokens, never the
 question, the passages or the answer. A refused request (401, 413, 422), a database failure
-before the answer and a cancelled request write no row. If the write itself fails it is logged
+before the answer (a 503 `not_ready` included) and a cancelled request write no row. If the write itself fails it is logged
 and the answer is still returned. Limits: a correct quote can stand next to a claim it
 does not support (the server checks quotes, not claims); text in a document can still steer
 what the answer says about that caller's own documents (contained, not prevented).
@@ -313,6 +317,54 @@ holds for documents uploaded before the chunk tables existed. A document keeps t
 stored with, so one uploaded before the cap changed keeps its longer chunks until it is deleted
 and uploaded again. Sending the same bytes to the same groups is not enough: it returns the
 stored document unchanged.
+
+## Failure modes and limits
+
+What the API does when something it depends on fails, as built and tested in phases 2 to 6
+(details: [docs/architecture.md](docs/architecture.md), ADR 0005):
+
+| Failure | Caller gets | Cost and state |
+|---|---|---|
+| Database out of reach (refused, lost connection, no free pooled connection, shutting down or starting, too many connections) | 503 `not_ready`; `/ready` 503 too | logged at ERROR with the error type, SQLSTATE and stack frames, never the message; no `query_log` row. During an `/ask` budget reservation a second line says the reservation may be held |
+| A query fails or runs past `statement_timeout` | 500 `internal_error` | ERROR line with type, SQLSTATE and stack frames, never the message |
+| Embedder fails or is slow (upload, search, ask) | 503 `provider_unavailable` / 504 `provider_timeout` | never retried, not budgeted; an upload stores nothing |
+| Model rate-limited, overloaded, 5xx, connection lost | retried (3 attempts within 60 s, jittered backoff or the provider's `retry-after`), then 503 `provider_unavailable` | every attempt reserved and charged: 0 for a status the provider answered, the worst case when the connection failed (the request may have arrived) |
+| Model refuses the request (other 4xx) | 502 `provider_error`, never retried | charged 0; logged at ERROR with status and request id |
+| Reply unreadable | 502 `provider_error`, never retried | charged its worst case |
+| Reply off the answer schema | 200 abstained `invalid_model_output` | charged what it used |
+| Model slower than the deadline | 504 `provider_timeout`, never retried | charged its worst case |
+| Tenant without a budget, or over it | 429 `budget_exceeded` | the model is not called |
+| Settling a call's cost fails | the answer stands | the reservation stays held and is logged with tenant, month and amount |
+| Process dies mid-call | (the request is lost) | its reservation stays held until the month ends or `make budget … RELEASE=1` with the API stopped |
+| Client hangs up while sending | nothing is sent | one INFO line |
+
+At every level, including DEBUG, logs, error bodies and `query_log` hold no document text, title,
+question, API key or prompt. `tests/integration/test_log_audit.py` drives the served app through
+the database, model, budget and settlement rows above and checks the log, the bodies and the rows
+written for canaries. The query and client rows are tested in `tests/api/test_request_log.py`, the
+embedder row in the upload, search and ask tests, and a settlement cut off at shutdown in
+`tests/unit/test_budget_drain.py`; a killed process is not tested. Earlier phases' tests check
+canaries per endpoint.
+
+Limits that remain, by design or not yet addressed:
+
+- **Answers are checked by their quotes, not their claims.** A real quote can stand next to a
+  sentence it does not support. Hallucinations are reduced and measured (see below), not
+  eliminated.
+- **Prompt injection is contained, not prevented.** The model sees only passages the caller may
+  read and has no tools, so text in a document can only steer what that caller's own answers
+  say.
+- **Budgets are pessimistic.** Each attempt reserves its worst case (about 4× the measured
+  cost), so a tenant near its limit is refused questions it could have afforded; `spent` can
+  still end slightly above the limit, because a reply is charged what it cost.
+- **No per-caller rate limit, lockout or alerting.** Budgets bound spending per tenant, not
+  request volume; a wrong key is only answered with 401.
+- **One database role** reads every tenant's rows: isolation is enforced by the application's
+  queries (ADR 0002), not by row-level security.
+- **Measured on one small golden set** (46 questions over the author's own documents): the
+  numbers below say how this pipeline does on that set, not in general.
+
+This is a portfolio project, not a production service.
 
 ## Evaluation results
 
