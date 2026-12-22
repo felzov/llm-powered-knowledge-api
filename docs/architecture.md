@@ -208,9 +208,9 @@ The rules every phase keeps, and the tests that will prove them:
 | Invariant | Proven by | Built in |
 |---|---|---|
 | Authorization before retrieval: tenant and groups are parameters of the only retrieval query | Leak test: a forbidden chunk that is the nearest match is never returned (`tests/integration/test_retrieval.py`) | Phase 3 |
-| A document the caller may not read looks exactly like a missing one | Status, body bytes and headers compared for every way of being hidden or missing, for read and delete (`tests/integration/test_documents_read.py`) and update (`tests/integration/test_update_api.py`) | Phases 2, 7 |
+| A document the caller may not read looks exactly like a missing one | Status, body bytes and headers compared for every way of being hidden or missing, for read and delete (`tests/integration/test_documents_read.py`) and update (`tests/integration/test_update_api.py`); every endpoint × another tenant, another group, no group (`tests/integration/test_isolation.py`) | Phases 2, 7 |
 | The model only sees chunks the caller may read, and has no tools | Prompt and request tests against fakes | Phase 4 |
 | A citation is returned only if the server verified it | Verifier unit tests; abstention when none survives | Phases 1, 4 |
-| Deleted means unretrievable once the delete commits | Delete, then search and ask | Phase 7 |
+| Deleted means unretrievable once the delete commits | After the delete, every endpoint answers as for a missing id, search finds only the other document, and the model is sent none of its passages; `query_log` holds ids only (`tests/integration/test_isolation.py`) | Phase 7 |
 | Every provider call has a timeout, bounded retries, a token cap and a budget reservation | Fault-mode tests with fake providers | Phase 6 |
 | No document text, question, prompt or key in logs, errors or `query_log` | Canary strings across the API test suite; `tests/integration/test_log_audit.py` at DEBUG over the phase 6 paths | Phase 6 (errors: phase 1) |

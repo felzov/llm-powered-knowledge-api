@@ -375,7 +375,14 @@ Limits that remain, by design or not yet addressed:
 - **No per-caller rate limit, lockout or alerting.** Budgets bound spending per tenant, not
   request volume; a wrong key is only answered with 401.
 - **One database role** reads every tenant's rows: isolation is enforced by the application's
-  queries (ADR 0002), not by row-level security.
+  queries (ADR 0002), not by row-level security. `tests/integration/test_isolation.py` sends
+  every endpoint the same document's id or text as another tenant, another group of the same
+  tenant and a caller in no group, and requires the answer a missing document gets.
+- **A delete or an update does not stop a request already running.** Once it commits, no
+  endpoint returns the old chunks and no question sends them to the model. A search or question
+  that retrieved them a moment before still answers with what it read, and an upload answered
+  200 names a document as it was at that moment: any of its readers may update it right after.
+  Nothing locks a document across a question (PLAN P7-D10).
 - **Measured on one small golden set** (46 questions over the author's own documents): the
   numbers below say how this pipeline does on that set, not in general.
 
