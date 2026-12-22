@@ -246,7 +246,8 @@ class AskService:
         )
         # Counts and codes only: the same facts as the row, readable without the database.
         logger.info(
-            "ask finished: outcome=%s retrieved=%d cited=%d rejected=%d %s links_removed=%d",
+            "ask finished: outcome=%s retrieved=%d cited=%d rejected=%d by_reason=%s "
+            "links_removed=%d",
             outcome,
             len(record.retrieved),
             len(record.cited),

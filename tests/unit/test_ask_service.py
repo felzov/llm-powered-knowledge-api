@@ -598,7 +598,7 @@ def test_the_finished_line_holds_counts_and_codes_only(
     (line,) = [r.getMessage() for r in caplog.records if r.getMessage().startswith("ask finished")]
     assert line == (
         "ask finished: outcome=answered retrieved=3 cited=1 rejected=1 "
-        "{'quote_too_short': 1} links_removed=1"
+        "by_reason={'quote_too_short': 1} links_removed=1"
     )
 
 

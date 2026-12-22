@@ -8,6 +8,7 @@ clean-up.
 import logging
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from typing import Final
 
 import httpx
 import pytest
@@ -103,8 +104,19 @@ def capturing_all_logs(caplog: pytest.LogCaptureFixture) -> Iterator[list[str]]:
         engine_logger.removeFilter(seen)
 
 
+# The test's own HTTP client (`httpx` and its transport `httpcore`), by top-level logger name.
+TEST_CLIENT_LOGGERS: Final = frozenset({"httpx", "httpcore"})
+
+
+def is_test_client_record(record: logging.LogRecord) -> bool:
+    return record.name.split(".", 1)[0] in TEST_CLIENT_LOGGERS
+
+
 def captured_log_text(caplog: pytest.LogCaptureFixture) -> str:
     """Everything captured, except the test's own HTTP client, which logs the URLs it requests.
+
+    The client is left out by its exact top-level logger names (`TEST_CLIENT_LOGGERS`): the
+    provider SDK's client logs as `httpx2` and `httpcore2.*`, and those lines stay in.
 
     Fails unless a DEBUG line of the application's logger tree was captured: an assertion that
     a secret is absent means nothing if the log could not have held it.
@@ -112,7 +124,7 @@ def captured_log_text(caplog: pytest.LogCaptureFixture) -> str:
     text = "\n".join(
         logging.Formatter().format(record)
         for record in caplog.records
-        if not record.name.startswith(("httpx", "httpcore"))
+        if not is_test_client_record(record)
     )
     assert _CAPTURE_PROBE in text, "DEBUG records were not captured"
     return text
