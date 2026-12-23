@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from knowledge_api.data.visibility import GROUP_IDS, READABLE, caller_parameters
-from knowledge_api.domain.documents import DocumentSummary, NewDocument
+from knowledge_api.domain.documents import DocumentReplacement, DocumentSummary, NewDocument
 from knowledge_api.domain.principal import Principal
 
 # Only groups of the caller's tenant that the caller is a member of. A slug that names another
@@ -55,6 +55,17 @@ _SELECT_ONE_READABLE: Final = text(
 # and "delete it". The document's group links go with it (ON DELETE CASCADE).
 _DELETE_READABLE: Final = text(
     f"DELETE FROM documents d WHERE d.id = :document_id AND {READABLE} RETURNING d.id"
+).bindparams(GROUP_IDS)
+# The check and the update are one statement too, and the update locks the row until the
+# transaction ends: a second update of the same document waits here, then re-reads the row,
+# so it counts from this one's version and finds no row if the document was deleted. The
+# group check is not repeated after the wait (PostgreSQL re-reads only the locked row): a
+# group link removed meanwhile is seen by the next statement, not this one. The groups are
+# not touched.
+_UPDATE_READABLE: Final = text(
+    "UPDATE documents AS d SET title = :title, media_type = :media_type, content = :content, "
+    "checksum_sha256 = :checksum_sha256, byte_size = :byte_size, version = d.version + 1, "
+    f"updated_at = now() WHERE d.id = :document_id AND {READABLE} RETURNING d.version"
 ).bindparams(GROUP_IDS)
 _INSERT_DOCUMENT: Final = text(
     "INSERT INTO documents "
@@ -147,6 +158,33 @@ async def delete_readable_document(
         _DELETE_READABLE, {**caller_parameters(principal), "document_id": document_id}
     )
     return result.scalar_one_or_none() is not None
+
+
+async def update_readable_document(
+    connection: AsyncConnection,
+    principal: Principal,
+    document_id: UUID,
+    replacement: DocumentReplacement,
+) -> int | None:
+    """Replace the text and title if the caller may read the document; its new version.
+
+    None if there was nothing the caller may update. One step in the caller's transaction: the
+    row stays locked until it ends, so the chunks can be replaced under the same lock.
+    """
+    result = await connection.execute(
+        _UPDATE_READABLE,
+        {
+            **caller_parameters(principal),
+            "document_id": document_id,
+            "title": replacement.title,
+            "media_type": replacement.media_type,
+            "content": replacement.content,
+            "checksum_sha256": replacement.checksum_sha256,
+            "byte_size": replacement.byte_size,
+        },
+    )
+    version = result.scalar_one_or_none()
+    return int(version) if version is not None else None
 
 
 async def insert_document(

@@ -7,7 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from knowledge_api.data.chunks import insert_chunks
+from knowledge_api.data.chunks import delete_document_chunks, insert_chunks
 from knowledge_api.data.documents import (
     delete_readable_document,
     insert_document,
@@ -15,10 +15,17 @@ from knowledge_api.data.documents import (
     select_readable_document,
     select_readable_documents,
     select_shared_duplicate,
+    update_readable_document,
 )
 from knowledge_api.data.vectors import vector_literal
 from knowledge_api.domain.chunking import Chunk, chunk_document
-from knowledge_api.domain.documents import DocumentSummary, NewDocument, StoredDocument
+from knowledge_api.domain.documents import (
+    DocumentReplacement,
+    DocumentSummary,
+    NewDocument,
+    StoredDocument,
+    UpdatedDocument,
+)
 from knowledge_api.domain.errors import DomainError, ErrorCode
 from knowledge_api.domain.principal import Principal
 from knowledge_api.providers.errors import ProviderError, ProviderTimeoutError
@@ -71,17 +78,7 @@ class DocumentService:
         if existing is not None:
             return StoredDocument(id=existing, created=False)
 
-        # In a thread: a megabyte of headings takes a noticeable fraction of a second to split,
-        # and on the event loop that would stall every other request meanwhile.
-        chunks = await asyncio.to_thread(
-            chunk_document, document.content, document.media_type, max_chars=self._chunk_max_chars
-        )
-        if not chunks:
-            # Cannot happen for text the upload accepted (it is not blank); kept so that a
-            # document is never stored without anything to find it by.
-            raise DomainError(ErrorCode.EMPTY_DOCUMENT)
-        if len(chunks) > self._max_chunks:
-            raise DomainError(ErrorCode.TOO_MANY_CHUNKS)
+        chunks = await self._chunk(document.content, document.media_type)
         vectors = await self._embed(chunks)
 
         async with self._engine.begin() as connection:
@@ -99,6 +96,74 @@ class DocumentService:
                 vectors=vectors,
             )
             return StoredDocument(id=document_id, created=True)
+
+    async def update(
+        self, principal: Principal, document_id: UUID, replacement: DocumentReplacement
+    ) -> UpdatedDocument:
+        """Replace the document's text and title, if the caller may read it; else `not_found`.
+
+        Whoever may read a document may update it, as with delete. The groups do not change.
+        Every update is a new version, also with the same bytes: it is chunked and embedded with
+        today's settings and the embedder in use, which is how a document is re-chunked.
+
+        The steps are those of an upload: a read-only check first, so a request that cannot
+        succeed costs no embedding; chunking and embedding outside any transaction; then one
+        transaction updates the document (checked again, and locked), deletes its old chunks
+        with their vectors of every model, and stores the new ones under the new version. A
+        failure at any step changes nothing: the old version stays whole. Old chunk ids stop
+        resolving, so a citation made before the update names a chunk that is gone.
+        """
+        if not principal.group_ids:
+            raise DomainError(ErrorCode.NOT_FOUND)
+        async with self._engine.connect() as connection:
+            readable = await select_readable_document(connection, principal, document_id)
+        if readable is None:
+            raise DomainError(ErrorCode.NOT_FOUND)
+
+        chunks = await self._chunk(replacement.content, replacement.media_type)
+        vectors = await self._embed(chunks)
+
+        async with self._engine.begin() as connection:
+            version = await update_readable_document(
+                connection, principal, document_id, replacement
+            )
+            if version is None:
+                # Deleted, or no longer shared with the caller, while it was being embedded.
+                # Raised inside the block, so the transaction is rolled back.
+                raise DomainError(ErrorCode.NOT_FOUND)
+            await delete_document_chunks(
+                connection, tenant_id=principal.tenant_id, document_id=document_id
+            )
+            await insert_chunks(
+                connection,
+                tenant_id=principal.tenant_id,
+                document_id=document_id,
+                document_version=version,
+                chunks=chunks,
+                model_id=self._embedder.model_id,
+                vectors=vectors,
+            )
+        return UpdatedDocument(
+            id=document_id,
+            version=version,
+            checksum_sha256=replacement.checksum_sha256,
+            byte_size=replacement.byte_size,
+        )
+
+    async def _chunk(self, content: str, media_type: str) -> list[Chunk]:
+        """The text's chunks, within the cap; refused if there are none or too many."""
+        # In a thread: a megabyte of headings takes a noticeable fraction of a second to split,
+        # and on the event loop that would stall every other request meanwhile.
+        chunks = await asyncio.to_thread(
+            chunk_document, content, media_type, max_chars=self._chunk_max_chars
+        )
+        if not chunks:
+            # Cannot happen for text the body rules accepted (it is not blank); kept so that a
+            # document is never stored without anything to find it by.
+            raise DomainError(ErrorCode.EMPTY_DOCUMENT)
+        if len(chunks) > self._max_chunks:
+            raise DomainError(ErrorCode.TOO_MANY_CHUNKS)
+        return chunks
 
     async def _groups_and_duplicate(
         self, connection: AsyncConnection, principal: Principal, document: NewDocument
@@ -121,10 +186,10 @@ class DocumentService:
         try:
             vectors = await self._embedder.embed_documents([chunk.text for chunk in chunks])
         except ProviderTimeoutError:
-            logger.warning("embedding timed out; nothing stored")
+            logger.warning("embedding timed out; nothing stored or changed")
             raise DomainError(ErrorCode.PROVIDER_TIMEOUT) from None
         except ProviderError as error:
-            logger.warning("embedding failed (%s); nothing stored", type(error).__name__)
+            logger.warning("embedding failed (%s); nothing stored or changed", type(error).__name__)
             raise DomainError(ErrorCode.PROVIDER_UNAVAILABLE) from None
         dimension = self._embedder.dimension
         # One `try` for every check of the output: an answer that is not a list of number lists

@@ -33,7 +33,7 @@ flowchart LR
 | `domain/answers.py`, `domain/errors.py` | Answer, citation and error contracts | Phase 1 |
 | `domain/citations.py` | Pure citation verifier | Phase 1 |
 | `providers/` Protocols and fakes | The only boundary tests replace | Phase 1 |
-| `api/` auth, `/documents` | API keys, upload, list, get, delete, tenant and group isolation | Phase 2 |
+| `api/` auth, `/documents` | API keys, upload, list, get, delete, tenant and group isolation; update (`PUT`) | Phases 2, 7 |
 | `domain/chunking.py`, `data/retrieval.py`, `/search` | Heading-aware chunks; the only query that reads vectors | Phase 3 |
 | `domain/prompt.py`, `services/ask.py`, `/ask` | Prompt with fenced sources, answer, verification, abstention | Phase 4 |
 | `eval/` | Golden set, harness, metrics, run records | Phase 5 (schema in phase 1) |
@@ -141,6 +141,13 @@ that is not an id is turned into that 404 before any query.
 The delete is one statement: the condition and the deletion cannot come apart, and the
 document's group links go with it in the same transaction.
 
+An update (`PUT /documents/{id}`, `DocumentService.update`) follows the upload's steps: a
+read-only check, chunking and embedding outside any transaction, then one transaction. Its first
+statement is an `UPDATE … WHERE` the same condition, which checks, locks the row and counts the
+version up; the old chunks are deleted with their vectors of every model and the new ones stored
+under the new version. A search running meanwhile reads either the old set or, after the commit,
+the new one (`tests/integration/test_update.py`). The groups never change in an update.
+
 Reads return a description, never the text. Of a document's groups, a reader is shown only
 those they are in.
 
@@ -201,9 +208,9 @@ The rules every phase keeps, and the tests that will prove them:
 | Invariant | Proven by | Built in |
 |---|---|---|
 | Authorization before retrieval: tenant and groups are parameters of the only retrieval query | Leak test: a forbidden chunk that is the nearest match is never returned (`tests/integration/test_retrieval.py`) | Phase 3 |
-| A document the caller may not read looks exactly like a missing one | Status, body bytes and headers compared for every way of being hidden or missing, for read and delete (`tests/integration/test_documents_read.py`) | Phase 2 |
+| A document the caller may not read looks exactly like a missing one | Status, body bytes and headers compared for every way of being hidden or missing, for read and delete (`tests/integration/test_documents_read.py`) and update (`tests/integration/test_update_api.py`); every endpoint × another tenant, another group, no group (`tests/integration/test_isolation.py`) | Phases 2, 7 |
 | The model only sees chunks the caller may read, and has no tools | Prompt and request tests against fakes | Phase 4 |
 | A citation is returned only if the server verified it | Verifier unit tests; abstention when none survives | Phases 1, 4 |
-| Deleted means unretrievable once the delete commits | Delete, then search and ask | Phase 7 |
+| Deleted means unretrievable once the delete commits | After the delete, every endpoint answers as for a missing id, search finds only the other document, and the model is sent none of its passages; `query_log` holds ids only (`tests/integration/test_isolation.py`) | Phase 7 |
 | Every provider call has a timeout, bounded retries, a token cap and a budget reservation | Fault-mode tests with fake providers | Phase 6 |
 | No document text, question, prompt or key in logs, errors or `query_log` | Canary strings across the API test suite; `tests/integration/test_log_audit.py` at DEBUG over the phase 6 paths | Phase 6 (errors: phase 1) |

@@ -118,7 +118,7 @@ may keep sending after a 413, and a stalled upload holds its connection); and ev
 the seed command creates is also put in its tenant's `all` group. Error responses never say
 which part of the request was wrong beyond the code, and never repeat any of it.
 
-## Listing, reading and deleting documents
+## Listing, reading, updating and deleting documents
 
 ```bash
 curl "http://127.0.0.1:8000/documents?limit=10" -H "Authorization: Bearer $KEY"
@@ -128,7 +128,22 @@ curl "http://127.0.0.1:8000/documents?limit=10" -H "Authorization: Bearer $KEY"
 
 curl "http://127.0.0.1:8000/documents/$ID" -H "Authorization: Bearer $KEY"            # 200, one such object
 curl -X DELETE "http://127.0.0.1:8000/documents/$ID" -H "Authorization: Bearer $KEY"  # 204, no body
+
+curl -X PUT "http://127.0.0.1:8000/documents/$ID" -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: text/markdown" -H "Document-Title: Runbook" --data-binary @runbook.md
+# 200 {"id": "...", "version": 2, "checksum_sha256": "...", "byte_size": ...}
 ```
+
+An update replaces the text and the title and makes a new version, also when the bytes are the
+same: the text is chunked and embedded again with today's settings, which is also how a document
+is re-chunked after `CHUNK_MAX_CHARS` changes. It takes the same body, `Content-Type`,
+`Document-Title` and size cap as an upload and is refused the same way (413, 415, 422). Who may
+read the document never changes: a `Document-Groups` header is refused with 422
+`invalid_request` rather than ignored. The old version is replaced, not kept: its chunk ids stop
+resolving, so a citation made before the update names a chunk that no longer exists (each
+citation carries the `document_version` it came from). A failed update changes nothing, and a
+search or question during an update sees the old version until the update commits, then only
+the new one. Two updates at once both succeed, one after the other: the later one wins.
 
 You can read a document if it is in your tenant and in at least one group you are in. The list
 is newest first; `limit` is 1 to 100 and defaults to 50.
@@ -136,15 +151,15 @@ is newest first; `limit` is 1 to 100 and defaults to 50.
 | Answer | When |
 |---|---|
 | 401 `unauthorized` | as for an upload |
-| 404 `not_found` | the document is another tenant's, is in groups you are not in, does not exist, was deleted, or the id is not an id: one identical response, byte for byte |
+| 404 `not_found` | the document is another tenant's, is in groups you are not in, does not exist, was deleted, or the id is not an id: one identical response, byte for byte, for a read, an update and a delete |
 | 422 `invalid_request` | a `limit` that is not plain digits from 1 to 100 (`05`, `+5` and `5.0` are refused), or is given twice |
 
 Limits today: these answers describe a document and never return its text (that is what search
 and questions are for, in later phases); `groups` lists only the groups you are in yourself;
 the list has no paging beyond `limit`, so a reader of more than 100 documents cannot see the
-older ones; whoever may read a document may delete it, there are no read-only members; and a
-delete cannot be undone. That a hidden document answers like a missing one is true of the
-response, not of its timing.
+older ones; whoever may read a document may update or delete it, there are no read-only
+members; an update keeps no history; and a delete cannot be undone. That a hidden document
+answers like a missing one is true of the response, not of its timing.
 
 ## Searching
 
@@ -360,7 +375,14 @@ Limits that remain, by design or not yet addressed:
 - **No per-caller rate limit, lockout or alerting.** Budgets bound spending per tenant, not
   request volume; a wrong key is only answered with 401.
 - **One database role** reads every tenant's rows: isolation is enforced by the application's
-  queries (ADR 0002), not by row-level security.
+  queries (ADR 0002), not by row-level security. `tests/integration/test_isolation.py` sends
+  every endpoint the same document's id or text as another tenant, another group of the same
+  tenant and a caller in no group, and requires the answer a missing document gets.
+- **A delete or an update does not stop a request already running.** Once it commits, no
+  endpoint returns the old chunks and no question sends them to the model. A search or question
+  that retrieved them a moment before still answers with what it read, and an upload answered
+  200 names a document as it was at that moment: any of its readers may update it right after.
+  Nothing locks a document across a question (PLAN P7-D10).
 - **Measured on one small golden set** (46 questions over the author's own documents): the
   numbers below say how this pipeline does on that set, not in general.
 
