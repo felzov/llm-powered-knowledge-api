@@ -2,7 +2,7 @@
 
 .PHONY: install lint format typecheck test test-integration check check-all up down run \
 	db-migrate db-revision seed budget model chunk-tokens ask-smoke \
-	eval-corpus eval-db eval-load eval-retrieval eval
+	eval-corpus eval-db eval-load eval-retrieval eval reindex
 
 # The test database from `make up` (created by docker/postgres-init). Test code refuses a database
 # whose name does not end in `_test`; a direct `pytest -m integration` run without this variable
@@ -110,6 +110,13 @@ eval-retrieval:
 
 eval:
 > uv run --locked python -m scripts.run_eval answer
+
+# Gives every chunk in DATABASE_URL's database, of every tenant, a vector for the model EMBEDDER
+# names, next to its other models' vectors: `EMBEDDER=local make reindex`. Embeds only what is
+# missing, so it can be repeated. Prints counts. Exit 0 (complete), 1 (stopped; it says why),
+# 2 (cannot run: no model, a bad setting) or 3 (incomplete: some left out; run again).
+reindex:
+> uv run --locked python -m scripts.reindex
 
 # Issues an API key in DATABASE_URL's database and prints it once; only its hash is stored.
 # Creates the tenant, groups and principal if missing: `make -s seed TENANT=acme PRINCIPAL=alice
