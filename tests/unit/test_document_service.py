@@ -10,7 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from knowledge_api.config import Settings
 from knowledge_api.data.documents import select_shared_duplicate
 from knowledge_api.data.engine import make_engine
-from knowledge_api.domain.documents import NewDocument
+from knowledge_api.domain.documents import (
+    NewDocument,
+    document_replacement,
+    parse_replacement_headers,
+)
 from knowledge_api.domain.errors import DomainError, ErrorCode
 from knowledge_api.domain.principal import Principal
 from knowledge_api.providers.fakes import FakeEmbedder
@@ -77,7 +81,11 @@ def test_a_principal_in_no_group_reads_and_deletes_nothing_without_a_query() -> 
     # The database cannot be reached: answers, not connection errors, show none was attempted.
     principal = Principal(id=uuid4(), tenant_id=uuid4(), group_ids=frozenset())
 
-    async def calls() -> tuple[object, ErrorCode, ErrorCode]:
+    replacement = document_replacement(
+        parse_replacement_headers(content_type="text/markdown", title="Runbook"), b"# Runbook\n"
+    )
+
+    async def calls() -> tuple[object, ErrorCode, ErrorCode, ErrorCode]:
         engine = make_engine(Settings(_env_file=None, database_url=NO_DATABASE))
         service = make_service(engine)
         try:
@@ -86,8 +94,15 @@ def test_a_principal_in_no_group_reads_and_deletes_nothing_without_a_query() -> 
                 await service.get(principal, uuid4())
             with pytest.raises(DomainError) as deleted:
                 await service.delete(principal, uuid4())
-            return listed, read.value.code, deleted.value.code
+            with pytest.raises(DomainError) as updated:
+                await service.update(principal, uuid4(), replacement)
+            return listed, read.value.code, deleted.value.code, updated.value.code
         finally:
             await engine.dispose()
 
-    assert asyncio.run(calls()) == ([], ErrorCode.NOT_FOUND, ErrorCode.NOT_FOUND)
+    assert asyncio.run(calls()) == (
+        [],
+        ErrorCode.NOT_FOUND,
+        ErrorCode.NOT_FOUND,
+        ErrorCode.NOT_FOUND,
+    )

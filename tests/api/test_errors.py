@@ -123,8 +123,8 @@ def test_a_wrong_method_gets_the_envelope_and_keeps_allow() -> None:
     [
         ("DELETE", "/documents", "GET, POST"),
         ("PUT", "/documents", "GET, POST"),
-        ("POST", "/documents/3f2b8c1e-5a4d-4e6f-9a7b-0c1d2e3f4a5b", "DELETE, GET"),
-        ("PUT", f"/documents/{SENTINEL}", "DELETE, GET"),
+        ("POST", "/documents/3f2b8c1e-5a4d-4e6f-9a7b-0c1d2e3f4a5b", "DELETE, GET, PUT"),
+        ("PATCH", f"/documents/{SENTINEL}", "DELETE, GET, PUT"),
         ("DELETE", "/ready", "GET"),
     ],
 )

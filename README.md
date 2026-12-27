@@ -7,9 +7,10 @@ only from documents the caller is allowed to read, with citations the server has
 the retrieved text, or abstains when the documents do not contain the answer. Retrieval and answer
 quality are measured against a versioned golden set.
 
-> **Status: phase 6 of 8 (guardrails). The API authenticates API keys; stores, lists,
-> describes and deletes documents (`/documents`), chunking and embedding each upload; searches
-> the documents a caller may read (`/search`); and takes questions (`/ask`), next to `/health`,
+> **Status: phase 7 of 8 (updates, deletion, re-indexing). The API authenticates API keys;
+> stores, lists, describes, updates and deletes documents (`/documents`), chunking and embedding
+> each upload and update (`make reindex` adds vectors for another embedding model); searches the
+> documents a caller may read (`/search`); and takes questions (`/ask`), next to `/health`,
 > `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`, `/openapi.json`). Embedding
 > uses a fake model unless the local one is switched on (below). `/ask` answers with a fake model
 > that always abstains unless the real one is switched on (`ANSWER_MODEL=anthropic`), which then
@@ -118,7 +119,7 @@ may keep sending after a 413, and a stalled upload holds its connection); and ev
 the seed command creates is also put in its tenant's `all` group. Error responses never say
 which part of the request was wrong beyond the code, and never repeat any of it.
 
-## Listing, reading and deleting documents
+## Listing, reading, updating and deleting documents
 
 ```bash
 curl "http://127.0.0.1:8000/documents?limit=10" -H "Authorization: Bearer $KEY"
@@ -128,7 +129,22 @@ curl "http://127.0.0.1:8000/documents?limit=10" -H "Authorization: Bearer $KEY"
 
 curl "http://127.0.0.1:8000/documents/$ID" -H "Authorization: Bearer $KEY"            # 200, one such object
 curl -X DELETE "http://127.0.0.1:8000/documents/$ID" -H "Authorization: Bearer $KEY"  # 204, no body
+
+curl -X PUT "http://127.0.0.1:8000/documents/$ID" -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: text/markdown" -H "Document-Title: Runbook" --data-binary @runbook.md
+# 200 {"id": "...", "version": 2, "checksum_sha256": "...", "byte_size": ...}
 ```
+
+An update replaces the text and the title and makes a new version, also when the bytes are the
+same: the text is chunked and embedded again with today's settings, which is also how a document
+is re-chunked after `CHUNK_MAX_CHARS` changes. It takes the same body, `Content-Type`,
+`Document-Title` and size cap as an upload and is refused the same way (413, 415, 422). Who may
+read the document never changes: a `Document-Groups` header is refused with 422
+`invalid_request` rather than ignored. The old version is replaced, not kept: its chunk ids stop
+resolving, so a citation made before the update names a chunk that no longer exists (each
+citation carries the `document_version` it came from). A failed update changes nothing, and a
+search or question during an update sees the old version until the update commits, then only
+the new one. Two updates at once both succeed, one after the other: the later one wins.
 
 You can read a document if it is in your tenant and in at least one group you are in. The list
 is newest first; `limit` is 1 to 100 and defaults to 50.
@@ -136,15 +152,15 @@ is newest first; `limit` is 1 to 100 and defaults to 50.
 | Answer | When |
 |---|---|
 | 401 `unauthorized` | as for an upload |
-| 404 `not_found` | the document is another tenant's, is in groups you are not in, does not exist, was deleted, or the id is not an id: one identical response, byte for byte |
+| 404 `not_found` | the document is another tenant's, is in groups you are not in, does not exist, was deleted, or the id is not an id: one identical response, byte for byte, for a read, an update and a delete |
 | 422 `invalid_request` | a `limit` that is not plain digits from 1 to 100 (`05`, `+5` and `5.0` are refused), or is given twice |
 
 Limits today: these answers describe a document and never return its text (that is what search
 and questions are for, in later phases); `groups` lists only the groups you are in yourself;
 the list has no paging beyond `limit`, so a reader of more than 100 documents cannot see the
-older ones; whoever may read a document may delete it, there are no read-only members; and a
-delete cannot be undone. That a hidden document answers like a missing one is true of the
-response, not of its timing.
+older ones; whoever may read a document may update or delete it, there are no read-only
+members; an update keeps no history; and a delete cannot be undone. That a hidden document
+answers like a missing one is true of the response, not of its timing.
 
 ## Searching
 
@@ -177,8 +193,8 @@ The `Content-Type` header is not checked, and a field sent twice counts with its
 
 Limits today: unless the local model is switched on (`make run` uses a fake one by default),
 the order of the results means nothing; documents uploaded before the chunk tables existed
-(migration `0002`) are not searchable until deleted and uploaded again; and the query is never
-logged, so a poor result cannot be traced to its query from the logs.
+(migration `0002`) are not searchable until updated with `PUT /documents/{id}`; and the query is
+never logged, so a poor result cannot be traced to its query from the logs.
 
 ## Asking a question
 
@@ -213,10 +229,12 @@ make budget TENANT=acme LIMIT_USD=1
 EMBEDDER=local ANSWER_MODEL=anthropic make run
 ```
 
-Documents uploaded while the fake embedder was on keep its vectors: upload them again with the
-local one before asking about them. On shutdown the app waits up to 10 s for budget settlements
-still running (`kill` or one Ctrl+C included); a second Ctrl+C or `kill -9` skips that wait, so
-check what is reserved with the API stopped and release it with `make budget … RELEASE=1`.
+Documents uploaded while the fake embedder was on have only its vectors: give them the local
+model's with `EMBEDDER=local make reindex` before asking about them (see [Switching the embedding
+model](#switching-the-embedding-model)). On shutdown the app waits up to 10 s for budget
+settlements still running (`kill` or one Ctrl+C included); a second Ctrl+C or `kill -9` skips that
+wait, so check what is reserved with the API stopped and release it with `make budget …
+RELEASE=1`.
 
 `make ask-smoke` sends one real call straight through the adapter (about 0.02 USD): a plumbing
 check on one easy question, not a quality measure. The recorded run
@@ -310,13 +328,43 @@ shows both 3 and 2, "cannot run", as an error). The committed run is
 
 Limits today: embeddings run one at a time on one thread, so a large upload delays the searches
 behind it; a call that times out while the model is working on it cannot be stopped, and the
-thread finishes it before taking the next; and vectors are kept per model, so **switching
-`EMBEDDER` leaves every document embedded by the other model unsearchable** (a search answers
-200 with no results, and nothing is logged) until it is deleted and uploaded again. The same
-holds for documents uploaded before the chunk tables existed. A document keeps the chunks it was
-stored with, so one uploaded before the cap changed keeps its longer chunks until it is deleted
-and uploaded again. Sending the same bytes to the same groups is not enough: it returns the
-stored document unchanged.
+thread finishes it before taking the next; and a document keeps the chunks it was stored with,
+so one uploaded before the cap changed keeps its longer chunks, and one uploaded before the
+chunk tables existed has none, until it is updated with `PUT /documents/{id}`, also with the
+same bytes. Uploading the same bytes to the same groups is not enough: it returns the stored
+document unchanged. A re-index does not chunk again either; it only adds vectors.
+
+### Switching the embedding model
+
+Vectors are kept per model, and a search compares only those of the model in use. So **after
+switching `EMBEDDER`, chunks without a vector for the new model are not found** (a search
+answers 200 without them) until a re-index has embedded them. From the fake to the local model:
+
+```bash
+make model                                      # once
+EMBEDDER=local make reindex                     # the app keeps serving with the old model
+# set EMBEDDER=local for the app and restart it
+EMBEDDER=local make reindex                     # what was uploaded in between
+EMBEDDER=local make reindex PRUNE=fake-embedder-v1   # optional: delete the old model's vectors
+```
+
+The re-index covers every tenant in `DATABASE_URL`'s database, embeds only what is missing and
+prints counts, so it can be run again at any time; it is free. If it says `incomplete`, some
+chunks were being deleted or were uploaded while it ran: run it again. Until the old vectors are
+pruned, switching back is a restart plus a re-index for what was uploaded since.
+
+`PRUNE=` refuses the model `EMBEDDER` names, and any other model while a chunk has no vector for
+the one `EMBEDDER` names. It cannot see what a running app uses: give it the same `EMBEDDER` as
+the app.
+
+When the app starts, it counts the chunks without a vector for its model and logs a warning if
+there are any. The start does not wait for the count, and `/ready` does not depend on it.
+
+Each of these counts reads every chunk in one statement, under the database's statement timeout
+(`DB_STATEMENT_TIMEOUT_MS`, default 5000). On a table large enough to pass it, the re-index
+stops with SQLSTATE `57014` and the app logs that it could not count; at what size was not
+measured. Raise it for the one command:
+`DB_STATEMENT_TIMEOUT_MS=60000 EMBEDDER=local make reindex`.
 
 ## Failure modes and limits
 
@@ -360,7 +408,14 @@ Limits that remain, by design or not yet addressed:
 - **No per-caller rate limit, lockout or alerting.** Budgets bound spending per tenant, not
   request volume; a wrong key is only answered with 401.
 - **One database role** reads every tenant's rows: isolation is enforced by the application's
-  queries (ADR 0002), not by row-level security.
+  queries (ADR 0002), not by row-level security. `tests/integration/test_isolation.py` sends
+  every endpoint the same document's id or text as another tenant, another group of the same
+  tenant and a caller in no group, and requires the answer a missing document gets.
+- **A delete or an update does not stop a request already running.** Once it commits, no
+  endpoint returns the old chunks and no question sends them to the model. A search or question
+  that retrieved them a moment before still answers with what it read, and an upload answered
+  200 names a document as it was at that moment: any of its readers may update it right after.
+  Nothing locks a document across a question (PLAN P7-D10).
 - **Measured on one small golden set** (46 questions over the author's own documents): the
   numbers below say how this pipeline does on that set, not in general.
 

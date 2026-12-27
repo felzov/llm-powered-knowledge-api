@@ -1,8 +1,8 @@
-"""Documents: upload one as a raw body, list, read and delete them.
+"""Documents: upload one as a raw body, list, read, update and delete them.
 
 Reading returns what is known about a document, never its text. A document the caller may not
-read answers exactly like one that does not exist: 404 with the fixed body, for a read and for
-a delete. The id in the path is taken as text and checked here, so an id that is no id at all
+read answers exactly like one that does not exist: 404 with the fixed body, for a read, an update
+and a delete. The id in the path is taken as text and checked here, so an id that is no id at all
 gets that same 404 and not a validation error.
 
 Upload: the title and the groups travel in headers, not in the query string: URLs end up in
@@ -14,6 +14,12 @@ up to the size cap.
 201 means this upload stored the document. 200 means a document with the same bytes was
 already readable by every group the request names: that one is returned, and nothing was
 stored or changed.
+
+Update (`PUT`): the same raw body, `Content-Type`, `Document-Title`, size cap and refusals as an
+upload; it replaces the text and the title and returns the new version. Who may read the
+document does not change, so a `Document-Groups` header is refused rather than ignored: a caller
+must not believe they changed the sharing. Every update is a new version, also with the same
+bytes, and the old version's chunk ids stop resolving.
 """
 
 from datetime import datetime
@@ -30,9 +36,11 @@ from knowledge_api.domain.documents import (
     LIST_LIMIT_DEFAULT,
     LIST_LIMIT_MAX,
     DocumentSummary,
+    document_replacement,
     new_document,
     parse_document_id,
     parse_list_limit,
+    parse_replacement_headers,
     parse_upload_headers,
 )
 from knowledge_api.domain.errors import DomainError, ErrorCode
@@ -65,6 +73,23 @@ _UPLOAD_OPENAPI: Final[dict[str, object]] = {
     ],
 }
 
+_UPDATE_OPENAPI: Final[dict[str, object]] = {
+    "requestBody": {
+        "required": True,
+        "description": "The new text, UTF-8, stored exactly as sent. Size-capped.",
+        "content": {"text/markdown": _TEXT, "text/plain": _TEXT},
+    },
+    "parameters": [
+        {
+            "name": "Document-Title",
+            "in": "header",
+            "required": True,
+            "description": "1 to 200 printable ASCII characters.",
+            "schema": {"type": "string", "minLength": 1, "maxLength": 200},
+        },
+    ],
+}
+
 
 def _single_header(request: Request, name: str) -> str | None:
     """The header's value, or None if absent. Sent more than once, the request is refused.
@@ -80,6 +105,13 @@ def _single_header(request: Request, name: str) -> str | None:
 
 class DocumentCreated(BaseModel):
     id: UUID
+    checksum_sha256: str
+    byte_size: int
+
+
+class DocumentUpdated(BaseModel):
+    id: UUID
+    version: int
     checksum_sha256: str
     byte_size: int
 
@@ -185,6 +217,57 @@ async def delete_document(
 ) -> Response:
     await documents.delete(principal, _document_id(document_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put(
+    "/documents/{document_id}",
+    summary="Replace a document's text and title with a new version",
+    responses={
+        **{
+            code: ERROR_RESPONSE
+            for code in (
+                status.HTTP_401_UNAUTHORIZED,
+                status.HTTP_404_NOT_FOUND,
+                status.HTTP_413_CONTENT_TOO_LARGE,
+                status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                # The embedder is unavailable or did not answer in time.
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                status.HTTP_504_GATEWAY_TIMEOUT,
+            )
+        },
+    },
+    openapi_extra=_UPDATE_OPENAPI,
+)
+async def update_document(
+    document_id: str,
+    request: Request,
+    principal: CurrentPrincipal,
+    documents: AppDocuments,
+    max_document_bytes: MaxDocumentBytes,
+) -> DocumentUpdated:
+    target = _document_id(document_id)
+    if request.headers.getlist("document-groups"):
+        # An update never changes the groups (P7-D1); ignoring the header would let a caller
+        # think it had.
+        raise DomainError(ErrorCode.INVALID_REQUEST)
+    headers = parse_replacement_headers(
+        content_type=_single_header(request, "content-type"),
+        title=_single_header(request, "document-title"),
+    )
+    # Read only after the caller is authenticated and the headers are accepted.
+    body = await read_capped(
+        request.stream(),
+        declared_length=_single_header(request, "content-length"),
+        cap=max_document_bytes,
+    )
+    updated = await documents.update(principal, target, document_replacement(headers, body))
+    return DocumentUpdated(
+        id=updated.id,
+        version=updated.version,
+        checksum_sha256=updated.checksum_sha256,
+        byte_size=updated.byte_size,
+    )
 
 
 @router.post(

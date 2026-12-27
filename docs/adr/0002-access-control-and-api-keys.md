@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-08
+- **Updated:** 2026-12-22 (updates; row-level security stays out)
 
 ## Context
 
@@ -136,3 +137,17 @@ requires them, and each role multiplies the isolation matrix.
 returning field names without values. Not done now because the inputs are few (a document id in
 the path, a `limit` query parameter, headers and a raw body) and the cases a client has to tell
 apart get their own stable error codes; a generic field list would add a second error shape.
+
+## Update 2026-12-22: updating a document; row-level security stays out
+
+- **Who may update.** Whoever may read a document may replace its text and title
+  (`PUT /documents/{id}`), as with delete: there are still no roles. The check is in the
+  `UPDATE` statement itself, with the same condition as every read, so a document the caller
+  may not read answers the same 404 as a missing one, byte for byte.
+- **The groups never change in an update.** Changing who may read a document is an access
+  change of its own, not designed here; a `Document-Groups` header on an update is refused with
+  422 rather than ignored, so a caller cannot believe they changed the sharing.
+- **Row-level security is still not added** (decided 2026-12-22, PLAN P7-D8). The reasons in
+  the first alternative stand; phase 7 plans one isolation test across every endpoint
+  instead (PLAN P7 S3, not built at this update). Rule 1 is therefore still enforced by the
+  application's queries only.

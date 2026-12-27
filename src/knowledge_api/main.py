@@ -18,11 +18,14 @@ costs nothing; or `anthropic`, built once at startup and composed per caller as
 the caller's tenant budget and settles after. Missing credentials, or retry limits the adapter's
 timeout does not fit, stop the startup with a fixed message. On shutdown, settlements still
 running are waited for (`drain_settlements`) before the engine is disposed.
-Creating the engine does not connect: the app starts while PostgreSQL is down, and `/ready`
-answers 503 until it is reachable. A failure during startup is logged by the
-server with its message; the lifespan handles settings only, never request data.
+The start does not wait for the database: the app starts while PostgreSQL is down, and `/ready`
+answers 503 until it is reachable. Beside the running app, one count of the chunks without a
+vector for the embedding model in use is made and logged as a warning if there are any. A
+failure during startup is logged by the server with its message; the lifespan handles settings
+only, never request data.
 """
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
@@ -54,6 +57,7 @@ from knowledge_api.services.budget import (
     BudgetedAnswerModel,
     drain_settlements,
 )
+from knowledge_api.services.coverage import warn_of_missing_vectors
 from knowledge_api.services.documents import DocumentService
 from knowledge_api.services.readiness import DatabaseReadiness
 from knowledge_api.services.search import SearchService
@@ -142,9 +146,18 @@ def create_app_from_settings(settings: Settings | None = None) -> FastAPI:
                 Limits.of(resolved),
                 _model_for(resolved, engine, adapter),
             )
+            # Not waited for: a slow or unreachable database must not hold up the start.
+            counting = asyncio.create_task(warn_of_missing_vectors(engine, embedder.model_id))
+            stack.push_async_callback(_cancel, counting)
             yield
 
     return _new_app(lifespan)
+
+
+async def _cancel(task: asyncio.Task[None]) -> None:
+    """Stop `task` if it still runs, and wait until it has let go of its connection."""
+    task.cancel()
+    await asyncio.wait([task])
 
 
 def _make_adapter(settings: Settings) -> anthropic_model.AnthropicAnswerModel | None:

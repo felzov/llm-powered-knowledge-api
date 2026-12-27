@@ -1,17 +1,17 @@
 # Architecture
 
-> **Target design.** Phases 1 to 3 are built and phase 4 is in progress: of everything below, only
-> these exist: the contracts (answer and error shapes, the citation verifier, the provider Protocols
-> with their fakes, the golden-set schema), plus the app skeleton (error handlers, the request log,
-> `/health` and `/ready`), the tables for tenants, groups, keys and documents, and for chunks and
-> their vectors (`chunks`, `chunk_embeddings`), API-key authentication, uploading, listing, reading
-> and deleting documents (`/documents`), chunking and embedding each upload (with a fake embedder by
-> default, or the local model), searching what the caller may read (`/search`), and asking (`/ask`:
-> retrieval, threshold, prompt, verification, link escaping and `query_log`; the model always
-> abstains unless `ANSWER_MODEL=anthropic` puts the real one behind retries and budgets).
-> The "Built in" column says which phase builds each part. Vector storage,
-> the embedding source and chunking are decided in
-> [ADR 0001](adr/0001-retrieval-storage-providers-chunking.md): PostgreSQL with pgvector and an
+> **Built in phases 1 to 7**; phase 8 (documentation and measurements) is left. What exists: the
+> contracts (answer and error shapes, the citation verifier, the provider Protocols with their
+> fakes, the golden-set schema), plus the app skeleton (error handlers, the request log, `/health`
+> and `/ready`), the tables for tenants, groups, keys and documents, and for chunks and their
+> vectors (`chunks`, `chunk_embeddings`), API-key authentication, uploading, listing, reading,
+> updating and deleting documents (`/documents`), chunking and embedding each upload and update
+> (with a fake embedder by default, or the local model), re-indexing for another embedding model,
+> searching what the caller may read (`/search`), and asking (`/ask`: retrieval, threshold,
+> prompt, verification, link escaping and `query_log`; the model always abstains unless
+> `ANSWER_MODEL=anthropic` puts the real one behind retries and budgets). The "Built in" column
+> says which phase builds each part. Vector storage, the embedding source and chunking are decided
+> in [ADR 0001](adr/0001-retrieval-storage-providers-chunking.md): PostgreSQL with pgvector and an
 > exact scan, a local embedding model, heading-aware chunks. The embedding model therefore runs
 > in-process; the diagram's "Embedding provider" is that model, not a second vendor.
 
@@ -33,7 +33,7 @@ flowchart LR
 | `domain/answers.py`, `domain/errors.py` | Answer, citation and error contracts | Phase 1 |
 | `domain/citations.py` | Pure citation verifier | Phase 1 |
 | `providers/` Protocols and fakes | The only boundary tests replace | Phase 1 |
-| `api/` auth, `/documents` | API keys, upload, list, get, delete, tenant and group isolation | Phase 2 |
+| `api/` auth, `/documents` | API keys, upload, list, get, delete, tenant and group isolation; update (`PUT`) | Phases 2, 7 |
 | `domain/chunking.py`, `data/retrieval.py`, `/search` | Heading-aware chunks; the only query that reads vectors | Phase 3 |
 | `domain/prompt.py`, `services/ask.py`, `/ask` | Prompt with fenced sources, answer, verification, abstention | Phase 4 |
 | `eval/` | Golden set, harness, metrics, run records | Phase 5 (schema in phase 1) |
@@ -141,6 +141,13 @@ that is not an id is turned into that 404 before any query.
 The delete is one statement: the condition and the deletion cannot come apart, and the
 document's group links go with it in the same transaction.
 
+An update (`PUT /documents/{id}`, `DocumentService.update`) follows the upload's steps: a
+read-only check, chunking and embedding outside any transaction, then one transaction. Its first
+statement is an `UPDATE … WHERE` the same condition, which checks, locks the row and counts the
+version up; the old chunks are deleted with their vectors of every model and the new ones stored
+under the new version. A search running meanwhile reads either the old set or, after the commit,
+the new one (`tests/integration/test_update.py`). The groups never change in an update.
+
 Reads return a description, never the text. Of a document's groups, a reader is shown only
 those they are in.
 
@@ -151,12 +158,15 @@ and it cannot be called without the caller. Its query applies the same condition
 reads (`data/visibility.py`) before it orders by cosine distance and takes the first `k`. A chunk
 the caller may not read is therefore neither returned nor takes the place of one they may read,
 however well it matches. A unit test reads the source and fails if another module starts to query
-chunks or vectors.
+chunks or vectors. Its exceptions are pinned to what they read and who may import them: the
+eval loader's inventory, the re-index (§ Re-indexing) and the startup count.
 
 Only vectors of the named embedding model, with as many dimensions as the query, are compared.
 PostgreSQL refuses to compare vectors of different sizes, so without that condition one wrong row
-would fail every search that reaches it. The cost is that such a chunk is never found and nothing
-reports it: the check at upload is what keeps wrong vectors out of the table.
+would fail every search that reaches it. The cost is that such a chunk is never found. One
+without any vector for the model in use is counted in a warning at startup; one with a vector of
+the wrong size is reported by nothing: the checks at upload and re-index keep those out of the
+table.
 
 `/search` (`services/search.py`) and `/ask` (`services/ask.py`, through
 `retrieve_visible_passages`, the same statement with the chunk text) are its callers. It embeds the query before taking a
@@ -194,6 +204,27 @@ waits behind it. The chunk cap (`CHUNK_MAX_CHARS`, 1000)
 keeps chunks under the model's 512-token input; it was measured with `make chunk-tokens` on
 real Markdown and holds for those files, not for any text (ADR 0001, update 2026-12-13).
 
+## Re-indexing
+
+`EMBEDDER=<target> make reindex` (`scripts/reindex.py`, `services/reindex.py`) gives every chunk
+a vector for another model beside the ones it has, while the app keeps serving. It reads the text
+of every tenant's chunks, which nothing the app serves may do, so its statements are in their own
+module (`data/reindex.py`), and a test fails if anything but the script reaches it.
+
+- Chunks without a vector for the model are read in batches by id, embedded with no connection
+  held, and stored in one short transaction per batch. A failed run keeps what it stored.
+- Only a chunk that still exists gets a vector. One that a delete or an update is removing at
+  that moment is locked by it and skipped, not waited for: waiting could deadlock with that
+  request. The run ends by counting what is left and exits 3 if there is any.
+- `PRUNE=<model-id>` deletes one model's vectors in batches, skipping locked rows for the same
+  reason. It refuses the configured model, and any other while a chunk lacks a vector for the
+  configured one.
+
+At startup the app counts the chunks without a vector for its own model, in a task beside the
+running app (`services/coverage.py`), and logs a warning if there are any. A count that fails is
+logged by its error's type; shutdown cancels one still running. How to switch models is in the
+README and ADR 0001 (update 2026-12-27).
+
 ## Invariants
 
 The rules every phase keeps, and the tests that will prove them:
@@ -201,9 +232,9 @@ The rules every phase keeps, and the tests that will prove them:
 | Invariant | Proven by | Built in |
 |---|---|---|
 | Authorization before retrieval: tenant and groups are parameters of the only retrieval query | Leak test: a forbidden chunk that is the nearest match is never returned (`tests/integration/test_retrieval.py`) | Phase 3 |
-| A document the caller may not read looks exactly like a missing one | Status, body bytes and headers compared for every way of being hidden or missing, for read and delete (`tests/integration/test_documents_read.py`) | Phase 2 |
+| A document the caller may not read looks exactly like a missing one | Status, body bytes and headers compared for every way of being hidden or missing, for read and delete (`tests/integration/test_documents_read.py`) and update (`tests/integration/test_update_api.py`); every endpoint × another tenant, another group, no group (`tests/integration/test_isolation.py`) | Phases 2, 7 |
 | The model only sees chunks the caller may read, and has no tools | Prompt and request tests against fakes | Phase 4 |
 | A citation is returned only if the server verified it | Verifier unit tests; abstention when none survives | Phases 1, 4 |
-| Deleted means unretrievable once the delete commits | Delete, then search and ask | Phase 7 |
+| Deleted means unretrievable once the delete commits | After the delete, every endpoint answers as for a missing id, search finds only the other document, and the model is sent none of its passages; `query_log` holds ids only (`tests/integration/test_isolation.py`) | Phase 7 |
 | Every provider call has a timeout, bounded retries, a token cap and a budget reservation | Fault-mode tests with fake providers | Phase 6 |
 | No document text, question, prompt or key in logs, errors or `query_log` | Canary strings across the API test suite; `tests/integration/test_log_audit.py` at DEBUG over the phase 6 paths | Phase 6 (errors: phase 1) |

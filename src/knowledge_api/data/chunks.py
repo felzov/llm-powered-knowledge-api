@@ -20,6 +20,21 @@ _INSERT_EMBEDDING: Final = text(
     f"VALUES (:chunk_id, :model_id, {vector_parameter('embedding')})"
 )
 
+# A document's chunks; their vectors, of every model, go with them (ON DELETE CASCADE).
+_DELETE_DOCUMENT_CHUNKS: Final = text(
+    "DELETE FROM chunks WHERE tenant_id = :tenant_id AND document_id = :document_id"
+)
+
+
+async def delete_document_chunks(
+    connection: AsyncConnection, *, tenant_id: UUID, document_id: UUID
+) -> None:
+    """Remove every chunk of the document, with its vectors. One step in the caller's
+    transaction: call it only once the caller's right to the document is checked and locked."""
+    await connection.execute(
+        _DELETE_DOCUMENT_CHUNKS, {"tenant_id": tenant_id, "document_id": document_id}
+    )
+
 
 async def insert_chunks(
     connection: AsyncConnection,

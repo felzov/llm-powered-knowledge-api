@@ -9,11 +9,15 @@ from knowledge_api.domain.documents import (
     LIST_LIMIT_DEFAULT,
     LIST_LIMIT_MAX,
     TITLE_MAX_CHARS,
+    DocumentReplacement,
     NewDocument,
+    ReplacementHeaders,
     UploadHeaders,
+    document_replacement,
     new_document,
     parse_document_id,
     parse_list_limit,
+    parse_replacement_headers,
     parse_upload_headers,
 )
 from knowledge_api.domain.errors import DomainError, ErrorCode
@@ -218,6 +222,69 @@ def test_a_body_that_is_not_utf8_text_is_refused(body: bytes) -> None:
 
 def test_the_content_does_not_show_in_repr() -> None:
     assert CANARY not in repr(new_document(HEADERS, CANARY.encode()))
+    assert CANARY not in repr(document_replacement(REPLACEMENT, CANARY.encode()))
+
+
+# An update: the same header and body rules as an upload, without groups.
+REPLACEMENT = ReplacementHeaders(title="Runbook v2", media_type="text/plain")
+
+
+def test_an_update_takes_a_title_and_a_content_type_and_no_groups() -> None:
+    headers = parse_replacement_headers(
+        content_type="text/plain; charset=utf-8", title=" Runbook v2 "
+    )
+
+    assert headers == REPLACEMENT
+
+
+def test_an_update_body_is_kept_exactly_and_described_by_its_bytes() -> None:
+    body = "\ufeffline one\r\nline two\n".encode()
+
+    assert document_replacement(REPLACEMENT, body) == DocumentReplacement(
+        title="Runbook v2",
+        media_type="text/plain",
+        content=body.decode(),
+        checksum_sha256=hashlib.sha256(body).hexdigest(),
+        byte_size=len(body),
+    )
+
+
+@pytest.mark.parametrize(
+    ("content_type", "title", "code"),
+    [
+        ("application/pdf", "Runbook", ErrorCode.UNSUPPORTED_MEDIA_TYPE),
+        ("text/markdown; charset=latin-1", "Runbook", ErrorCode.UNSUPPORTED_MEDIA_TYPE),
+        ("text/markdown", None, ErrorCode.MISSING_TITLE),
+        ("text/markdown", "  ", ErrorCode.MISSING_TITLE),
+        ("text/markdown", CANARY + "\u00e9", ErrorCode.INVALID_REQUEST),
+        ("text/markdown", "x" * (TITLE_MAX_CHARS + 1), ErrorCode.INVALID_REQUEST),
+    ],
+)
+def test_an_update_with_headers_an_upload_would_refuse_is_refused_alike(
+    content_type: str, title: str | None, code: ErrorCode
+) -> None:
+    with pytest.raises(DomainError) as caught:
+        parse_replacement_headers(content_type=content_type, title=title)
+
+    assert refusal(caught) is code
+
+
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        (b"", ErrorCode.EMPTY_DOCUMENT),
+        (b"\xef\xbb\xbf \n", ErrorCode.EMPTY_DOCUMENT),
+        (CANARY.encode() + b"\xc3", ErrorCode.INVALID_ENCODING),
+        (CANARY.encode() + b"\x00", ErrorCode.INVALID_ENCODING),
+    ],
+)
+def test_an_update_body_an_upload_would_refuse_is_refused_alike(
+    body: bytes, code: ErrorCode
+) -> None:
+    with pytest.raises(DomainError) as caught:
+        document_replacement(REPLACEMENT, body)
+
+    assert refusal(caught) is code
 
 
 DOCUMENT_ID = "3f2b8c1e-5a4d-4e6f-9a7b-0c1d2e3f4a5b"

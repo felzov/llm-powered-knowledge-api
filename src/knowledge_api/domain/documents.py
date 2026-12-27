@@ -1,9 +1,10 @@
-"""What an upload must look like before anything is stored.
+"""What an upload or an update must look like before anything is stored.
 
 An upload is a raw body plus three headers: `Content-Type`, `Document-Title` and
-`Document-Groups`. The headers are checked first, so a request that cannot succeed is refused
-before its body is read. Every refusal is a `DomainError` with a fixed code: none of them carries
-the title, a group name or any of the text.
+`Document-Groups`. An update is the same without `Document-Groups`: it replaces the text and the
+title, never who may read the document. The headers are checked first, so a request that cannot
+succeed is refused before its body is read. Every refusal is a `DomainError` with a fixed code:
+none of them carries the title, a group name or any of the text.
 
 The content is stored exactly as uploaded: no newline, whitespace or Unicode normalisation. The
 checksum and the size describe the bytes as they were sent.
@@ -52,6 +53,35 @@ class NewDocument:
     media_type: str
     group_slugs: frozenset[str]
     content: str = field(repr=False)
+    checksum_sha256: str
+    byte_size: int
+
+
+@dataclass(frozen=True)
+class ReplacementHeaders:
+    """The checked headers of an update."""
+
+    title: str
+    media_type: str
+
+
+@dataclass(frozen=True)
+class DocumentReplacement:
+    """A validated update, ready to replace a document's text and title. Its groups stay."""
+
+    title: str
+    media_type: str
+    content: str = field(repr=False)
+    checksum_sha256: str
+    byte_size: int
+
+
+@dataclass(frozen=True)
+class UpdatedDocument:
+    """The outcome of an update: the document's id and its new version."""
+
+    id: UUID
+    version: int
     checksum_sha256: str
     byte_size: int
 
@@ -117,6 +147,33 @@ def parse_upload_headers(
 
 
 def new_document(headers: UploadHeaders, body: bytes) -> NewDocument:
+    return NewDocument(
+        title=headers.title,
+        media_type=headers.media_type,
+        group_slugs=headers.group_slugs,
+        content=_text(body),
+        checksum_sha256=hashlib.sha256(body).hexdigest(),
+        byte_size=len(body),
+    )
+
+
+def parse_replacement_headers(*, content_type: str | None, title: str | None) -> ReplacementHeaders:
+    return ReplacementHeaders(media_type=_media_type(content_type), title=_title(title))
+
+
+def document_replacement(headers: ReplacementHeaders, body: bytes) -> DocumentReplacement:
+    """The same rules for the body as an upload: the stored text is held to one standard."""
+    return DocumentReplacement(
+        title=headers.title,
+        media_type=headers.media_type,
+        content=_text(body),
+        checksum_sha256=hashlib.sha256(body).hexdigest(),
+        byte_size=len(body),
+    )
+
+
+def _text(body: bytes) -> str:
+    """The body as text, exactly as sent; refused if it is empty, not UTF-8 or not text."""
     if not body:
         raise DomainError(ErrorCode.EMPTY_DOCUMENT)
     try:
@@ -129,14 +186,7 @@ def new_document(headers: UploadHeaders, body: bytes) -> NewDocument:
     # A byte order mark is not text: one alone at the start leaves the document empty.
     if not content.removeprefix("\ufeff").strip():
         raise DomainError(ErrorCode.EMPTY_DOCUMENT)
-    return NewDocument(
-        title=headers.title,
-        media_type=headers.media_type,
-        group_slugs=headers.group_slugs,
-        content=content,
-        checksum_sha256=hashlib.sha256(body).hexdigest(),
-        byte_size=len(body),
-    )
+    return content
 
 
 def _media_type(content_type: str | None) -> str:
