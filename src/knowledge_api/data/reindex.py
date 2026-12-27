@@ -1,5 +1,5 @@
-"""The re-index's statements: chunks without a vector for a model, their new vectors, and how
-many are still without one.
+"""The re-index's statements: chunks without a vector for a model, their new vectors, and
+removing the vectors of a model no longer used. (How many are missing: `data/coverage.py`.)
 
 These read every tenant's chunks, which nothing the app serves may do (PLAN P7-D5). They read a
 chunk's id and text and nothing else, and are reachable only from `scripts/reindex.py`, through
@@ -15,19 +15,16 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from knowledge_api.data.coverage import MISSING_MODEL
+
 # Sorts before every id `uuid4` makes, so a first batch starts after it.
 START: Final = UUID(int=0)
-
-_MISSING: Final = (
-    "NOT EXISTS (SELECT 1 FROM chunk_embeddings e "
-    "WHERE e.chunk_id = c.id AND e.embedding_model_id = :model_id)"
-)
 
 # Keyset paging by chunk id: each batch starts after the last id of the one before, so a run
 # reads each chunk at most once and ends, even while chunks it skipped are still there. A chunk
 # uploaded during a run with an id below the cursor waits for the next run.
 _SELECT_MISSING: Final = text(
-    f"SELECT c.id, c.text FROM chunks c WHERE c.id > :after AND {_MISSING} "
+    f"SELECT c.id, c.text FROM chunks c WHERE c.id > :after AND {MISSING_MODEL} "
     "ORDER BY c.id LIMIT :limit"
 )
 
@@ -47,7 +44,21 @@ _INSERT_MISSING: Final = text(
     "ON CONFLICT (chunk_id, embedding_model_id) DO NOTHING"
 ).bindparams(bindparam("chunk_ids", type_=ARRAY(PG_UUID(as_uuid=True))))
 
-_COUNT_MISSING: Final = text(f"SELECT count(*) FROM chunks c WHERE {_MISSING}")
+# Up to `limit` vectors of one model, so that no transaction deletes many; finding them can
+# still read the whole table (no index starts with the model id). `SKIP LOCKED` for the same
+# reason as above: a delete holds its chunks and then takes their vectors, and this never waits
+# for it. The CTE is materialized so that the limit is applied once.
+_DELETE_VECTORS: Final = text(
+    "WITH picked AS MATERIALIZED ("
+    "SELECT e.chunk_id FROM chunk_embeddings e WHERE e.embedding_model_id = :model_id "
+    "LIMIT :limit FOR UPDATE SKIP LOCKED) "
+    "DELETE FROM chunk_embeddings e USING picked "
+    "WHERE e.chunk_id = picked.chunk_id AND e.embedding_model_id = :model_id"
+)
+
+_COUNT_VECTORS: Final = text(
+    "SELECT count(*) FROM chunk_embeddings e WHERE e.embedding_model_id = :model_id"
+)
 
 
 async def select_chunks_missing_model(
@@ -79,6 +90,11 @@ async def insert_missing_vectors(
     return int(result.rowcount)
 
 
-async def count_chunks_missing_model(connection: AsyncConnection, *, model_id: str) -> int:
-    """How many chunks, of every tenant, have no vector for `model_id`."""
-    return int((await connection.execute(_COUNT_MISSING, {"model_id": model_id})).scalar_one())
+async def delete_vectors_of_model(connection: AsyncConnection, *, model_id: str, limit: int) -> int:
+    """Delete up to `limit` of a model's vectors, of any tenant; returns how many."""
+    result = await connection.execute(_DELETE_VECTORS, {"model_id": model_id, "limit": limit})
+    return int(result.rowcount)
+
+
+async def count_vectors_of_model(connection: AsyncConnection, *, model_id: str) -> int:
+    return int((await connection.execute(_COUNT_VECTORS, {"model_id": model_id})).scalar_one())

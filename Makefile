@@ -115,8 +115,11 @@ eval:
 # names, next to its other models' vectors: `EMBEDDER=local make reindex`. Embeds only what is
 # missing, so it can be repeated. Prints counts. Exit 0 (complete), 1 (stopped; it says why),
 # 2 (cannot run: no model, a bad setting) or 3 (incomplete: some left out; run again).
+# PRUNE=<model-id> embeds nothing and deletes that model's vectors instead; it refuses the model
+# EMBEDDER names, and any other while a chunk has no vector for the one EMBEDDER names. An empty
+# PRUNE= is refused, not taken for a re-index.
 reindex:
-> uv run --locked python -m scripts.reindex
+> uv run --locked python -m scripts.reindex $(if $(filter undefined,$(origin PRUNE)),,--prune "$(PRUNE)")
 
 # Issues an API key in DATABASE_URL's database and prints it once; only its hash is stored.
 # Creates the tenant, groups and principal if missing: `make -s seed TENANT=acme PRINCIPAL=alice

@@ -1,4 +1,5 @@
-"""Give every chunk a vector for one embedding model, next to the vectors it already has.
+"""Give every chunk a vector for one embedding model, next to the vectors it already has; and
+remove the vectors of a model no longer used (`prune`).
 
 `EMBEDDER=<target> make reindex` runs this for the embedder that setting names. It embeds, in
 batches, the chunks of every tenant that have no vector for that model yet, and stores the
@@ -21,10 +22,12 @@ from uuid import UUID
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from knowledge_api.data.coverage import count_chunks_missing_model
 from knowledge_api.data.errors import describe_error, is_database_unreachable, sqlstate_of
 from knowledge_api.data.reindex import (
     START,
-    count_chunks_missing_model,
+    count_vectors_of_model,
+    delete_vectors_of_model,
     insert_missing_vectors,
     select_chunks_missing_model,
 )
@@ -36,6 +39,8 @@ logger = logging.getLogger(__name__)
 
 # PostgreSQL ended the transaction for another one's sake: serialization failure, deadlock.
 _LOST_TO_ANOTHER: Final = frozenset({"40001", "40P01"})
+# How many vectors one transaction of a prune deletes. An assumption, not measured.
+PRUNE_BATCH_SIZE: Final = 1000
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,14 +54,30 @@ class ReindexReport:
     left: int | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class PruneReport:
+    """What a prune did: vectors of `model_id` deleted, and how many are left (`None`: it stopped
+    first)."""
+
+    model_id: str
+    deleted: int
+    left: int | None = None
+
+
+class PruneRefusedError(Exception):
+    """The prune would take vectors that search needs; nothing was deleted."""
+
+
 class ReindexError(Exception):
-    """A run stopped; the batches before it are stored, and a new run continues from there.
+    """A run stopped; its batches before that are kept, and a new run continues from there.
 
     `retryable`: whether a new run can get further as things are. If not, something has to be
     fixed first.
     """
 
-    def __init__(self, reason: str, report: ReindexReport, *, retryable: bool) -> None:
+    def __init__(
+        self, reason: str, report: ReindexReport | PruneReport, *, retryable: bool
+    ) -> None:
         super().__init__(reason)
         self.report = report
         self.retryable = retryable
@@ -97,6 +118,36 @@ async def reindex(engine: AsyncEngine, embedder: Embedder, *, batch_size: int) -
     return ReindexReport(model_id, embedded, stored, left)
 
 
+async def prune(engine: AsyncEngine, *, model_id: str, in_use: str) -> PruneReport:
+    """Delete every vector of `model_id`, in batches, each in a transaction of its own.
+
+    `in_use` is the model the settings name. Its own vectors are never deleted, and neither are
+    another model's while some chunk has no vector for `in_use`: the chunk might then have none
+    at all, or `EMBEDDER` might not be what the app runs with.
+    """
+    if model_id == in_use:
+        raise PruneRefusedError(f"{model_id} is the model EMBEDDER names")
+    deleted = 0
+    try:
+        missing = await _left(engine, in_use)
+        if missing:
+            raise PruneRefusedError(
+                f"{missing} chunk(s) have no vector for {in_use}, the model EMBEDDER names: "
+                "check EMBEDDER, and run `make reindex` first"
+            )
+        logger.info(
+            "prune %s: keeping the vectors of %s, the model EMBEDDER names", model_id, in_use
+        )
+        while batch := await _delete_batch(engine, model_id):
+            deleted += batch
+            logger.info("prune %s: %d deleted so far", model_id, deleted)
+        left = await _vectors_left(engine, model_id)
+    except _StepError as stop:
+        report = PruneReport(model_id, deleted)
+        raise ReindexError(str(stop), report, retryable=stop.retryable) from None
+    return PruneReport(model_id, deleted, left)
+
+
 def _database_failure(error: BaseException) -> _StepError:
     # A wrong password, a missing database or table, a statement timeout: a new run would meet
     # the same failure.
@@ -132,6 +183,24 @@ async def _left(engine: AsyncEngine, model_id: str) -> int:
     try:
         async with engine.connect() as connection:
             return await count_chunks_missing_model(connection, model_id=model_id)
+    except (OSError, SQLAlchemyError) as error:
+        raise _database_failure(error) from None
+
+
+async def _delete_batch(engine: AsyncEngine, model_id: str) -> int:
+    try:
+        async with engine.begin() as connection:
+            return await delete_vectors_of_model(
+                connection, model_id=model_id, limit=PRUNE_BATCH_SIZE
+            )
+    except (OSError, SQLAlchemyError) as error:
+        raise _database_failure(error) from None
+
+
+async def _vectors_left(engine: AsyncEngine, model_id: str) -> int:
+    try:
+        async with engine.connect() as connection:
+            return await count_vectors_of_model(connection, model_id=model_id)
     except (OSError, SQLAlchemyError) as error:
         raise _database_failure(error) from None
 

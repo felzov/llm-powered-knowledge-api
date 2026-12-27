@@ -12,7 +12,9 @@ only from the eval loader, never from what the app serves.
 
 The second, decided by Max on 2026-12-22 (PLAN P7-D5): `data/reindex.py` reads every tenant's
 chunk ids and text, and stores vectors for them, for `make reindex`. It is pinned below to read
-no other column, to search nothing, and to be reachable only from `scripts/reindex.py`.
+no other column, to search nothing, and to be reachable only from `scripts/reindex.py`. The
+count of chunks without a vector is apart from it, in `data/coverage.py`, because the app makes
+that count at startup (P7-D6): pinned to counting, no text.
 """
 
 import ast
@@ -26,6 +28,7 @@ READER = "src/knowledge_api/data/retrieval.py"
 WRITER = "src/knowledge_api/data/chunks.py"
 INVENTORY = "src/knowledge_api/data/inventory.py"
 REINDEX = "src/knowledge_api/data/reindex.py"
+COVERAGE = "src/knowledge_api/data/coverage.py"
 EVAL_LOAD = "src/knowledge_api/services/eval_load.py"
 SOURCES = {
     path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8")
@@ -47,7 +50,7 @@ def test_the_application_source_is_what_is_searched() -> None:
 @pytest.mark.parametrize(
     ("pattern", "allowed"),
     [
-        (r"\bchunk_embeddings\b", {READER, WRITER, INVENTORY, REINDEX}),
+        (r"\bchunk_embeddings\b", {READER, WRITER, INVENTORY, REINDEX, COVERAGE}),
         (r"<=>|<->|<#>", {READER}),
         (r"\b(INTO|UPDATE|DELETE FROM) (chunks|chunk_embeddings)\b", {WRITER, REINDEX}),
     ],
@@ -99,7 +102,7 @@ def test_prose_and_variables_called_chunks_are_not_taken_for_a_query() -> None:
 
 def test_only_the_reader_and_the_writer_name_the_chunks_table() -> None:
     naming = {name for name, source in SOURCES.items() if names_the_chunks_table(source)}
-    assert naming == {READER, WRITER, INVENTORY, REINDEX}
+    assert naming == {READER, WRITER, INVENTORY, REINDEX, COVERAGE}
 
 
 def test_the_writer_never_reads() -> None:
@@ -151,15 +154,28 @@ def test_the_reindex_reads_chunk_ids_and_text_and_writes_only_vectors() -> None:
     assert set(re.findall(r"\bc\.(\w+)", source)) == {"id", "text"}
     assert set(re.findall(r"\be\.(\w+)", source)) == {"chunk_id", "embedding_model_id"}
     assert set(re.findall(r"\bv\.(\w+)", source)) == {"chunk_id", "embedding"}
-    # No document, so no title or content; nothing changed but vectors added.
+    # No document, so no title or content; nothing changed but vectors added or removed.
     assert re.search(r"\bdocuments\b|\bd\.", source) is None
-    assert re.findall(r"\b(?:INTO|UPDATE|DELETE FROM) (\w+)", source) == ["chunk_embeddings"]
+    # (`FOR UPDATE` is a lock, not a write.)
+    assert re.findall(r"\b(?:INTO|(?<!FOR )UPDATE|DELETE FROM) (\w+)", source) == [
+        "chunk_embeddings",
+        "chunk_embeddings",
+    ]
     assert re.findall(r"^(?:async )?def (\w+)", source, re.MULTILINE) == [
         "select_chunks_missing_model",
         "insert_missing_vectors",
-        "count_chunks_missing_model",
+        "delete_vectors_of_model",
+        "count_vectors_of_model",
     ]
-    assert len(re.findall(r"\btext\(", source)) == 3
+    assert len(re.findall(r"\btext\(", source)) == 4
+
+
+def test_the_coverage_only_counts() -> None:
+    source = SOURCES[COVERAGE]
+    assert set(re.findall(r"\bc\.(\w+)", source)) == {"id"}
+    assert set(re.findall(r"\be\.(\w+)", source)) == {"chunk_id", "embedding_model_id"}
+    assert re.findall(r"\bSELECT (\S+) FROM", source) == ["1", "count(*)"]
+    assert len(re.findall(r"\btext\(", source)) == 1
 
 
 def imported_names(path: str, source: str) -> set[str]:
@@ -218,6 +234,15 @@ def test_only_the_reindex_script_reaches_the_reindex() -> None:
     # Reading every tenant's chunk text is for the operator's script alone, never the app.
     assert importers_of("knowledge_api.data.reindex") == {"src/knowledge_api/services/reindex.py"}
     assert importers_of("knowledge_api.services.reindex") == {"scripts/reindex.py"}
+
+
+def test_only_the_reindex_and_the_startup_check_reach_the_coverage_count() -> None:
+    assert importers_of("knowledge_api.data.coverage") == {
+        REINDEX,
+        "src/knowledge_api/services/coverage.py",
+        "src/knowledge_api/services/reindex.py",
+    }
+    assert importers_of("knowledge_api.services.coverage") == {"src/knowledge_api/main.py"}
 
 
 def test_only_the_eval_loader_reaches_the_inventory() -> None:
