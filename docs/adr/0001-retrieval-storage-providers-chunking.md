@@ -2,7 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-07 (options drafted 2026-12-04, decided after the phase 1 spike)
-- **Updated:** 2026-12-13 (chunking parameters measured in phase 3: see the update below)
+- **Updated:** 2026-12-13 (chunking parameters measured in phase 3), 2026-12-27 (switching the
+  embedding model): see the updates below
 
 ## Context
 
@@ -159,6 +160,37 @@ quoted here.
   before it loads the model, but importing onnxruntime on macOS already logs a telemetry
   message, before that call runs. Whether anything is sent before telemetry is disabled has not
   been checked. This ADR does not claim telemetry is off.
+
+## Update 2026-12-27: switching the embedding model
+
+Rule 3 stores the model's id next to every vector so that a second model can be added. Phase 7
+built the way to do it. Rules 1–10 are unchanged.
+
+1. **Vectors of two models stand side by side.** `EMBEDDER=<target> make reindex` embeds every
+   chunk without a vector for the target, while the app serves with the old model. A query
+   compares only vectors of the model in use, so a half-finished re-index changes no result.
+2. **The switch is one setting and a restart**, then a second re-index for what was uploaded in
+   between. Between the restart and the end of that run, those chunks are not found; the app logs
+   their number when it starts.
+3. **Old vectors are deleted by a command of their own**, `make reindex PRUNE=<model-id>`, never as
+   part of the switch, so that going back stays a restart and a re-index. It refuses the model
+   `EMBEDDER` names, and any other while a chunk has no vector for the one `EMBEDDER` names.
+4. **A re-index never chunks again.** It embeds the chunks as stored. A document gets new chunks
+   (after a `CHUNK_MAX_CHARS` change) by `PUT /documents/{id}`, also with the same bytes; this
+   replaces "deleted and uploaded again" in the update of 2026-12-13.
+
+### Consequences of this update
+
+- Until the prune, every re-indexed chunk is stored with two vectors.
+- The re-index and the prune never wait for a user's delete or update: rows locked by one are
+  skipped and reported as left, and the command is run again.
+- The prune compares with the `EMBEDDER` it is given, not with what a running app uses. Given
+  another `EMBEDDER` than the app's, it can delete the vectors the app needs if every chunk also
+  has one for the model it was given. A re-index restores them.
+- The counts scan every chunk within the statement timeout. At what table size that fails was not
+  measured; the README names the setting to raise.
+- `ASK_MIN_SCORE` was kept after an eval with the current model (ADR 0004). Another model's scores
+  are not comparable: the eval is run again before a switch to a model it has not measured.
 
 ## Alternatives considered
 

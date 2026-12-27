@@ -1,17 +1,17 @@
 # Architecture
 
-> **Target design.** Phases 1 to 3 are built and phase 4 is in progress: of everything below, only
-> these exist: the contracts (answer and error shapes, the citation verifier, the provider Protocols
-> with their fakes, the golden-set schema), plus the app skeleton (error handlers, the request log,
-> `/health` and `/ready`), the tables for tenants, groups, keys and documents, and for chunks and
-> their vectors (`chunks`, `chunk_embeddings`), API-key authentication, uploading, listing, reading
-> and deleting documents (`/documents`), chunking and embedding each upload (with a fake embedder by
-> default, or the local model), searching what the caller may read (`/search`), and asking (`/ask`:
-> retrieval, threshold, prompt, verification, link escaping and `query_log`; the model always
-> abstains unless `ANSWER_MODEL=anthropic` puts the real one behind retries and budgets).
-> The "Built in" column says which phase builds each part. Vector storage,
-> the embedding source and chunking are decided in
-> [ADR 0001](adr/0001-retrieval-storage-providers-chunking.md): PostgreSQL with pgvector and an
+> **Built in phases 1 to 7**; phase 8 (documentation and measurements) is left. What exists: the
+> contracts (answer and error shapes, the citation verifier, the provider Protocols with their
+> fakes, the golden-set schema), plus the app skeleton (error handlers, the request log, `/health`
+> and `/ready`), the tables for tenants, groups, keys and documents, and for chunks and their
+> vectors (`chunks`, `chunk_embeddings`), API-key authentication, uploading, listing, reading,
+> updating and deleting documents (`/documents`), chunking and embedding each upload and update
+> (with a fake embedder by default, or the local model), re-indexing for another embedding model,
+> searching what the caller may read (`/search`), and asking (`/ask`: retrieval, threshold,
+> prompt, verification, link escaping and `query_log`; the model always abstains unless
+> `ANSWER_MODEL=anthropic` puts the real one behind retries and budgets). The "Built in" column
+> says which phase builds each part. Vector storage, the embedding source and chunking are decided
+> in [ADR 0001](adr/0001-retrieval-storage-providers-chunking.md): PostgreSQL with pgvector and an
 > exact scan, a local embedding model, heading-aware chunks. The embedding model therefore runs
 > in-process; the diagram's "Embedding provider" is that model, not a second vendor.
 
@@ -158,12 +158,15 @@ and it cannot be called without the caller. Its query applies the same condition
 reads (`data/visibility.py`) before it orders by cosine distance and takes the first `k`. A chunk
 the caller may not read is therefore neither returned nor takes the place of one they may read,
 however well it matches. A unit test reads the source and fails if another module starts to query
-chunks or vectors.
+chunks or vectors. Its exceptions are pinned to what they read and who may import them: the
+eval loader's inventory, the re-index (§ Re-indexing) and the startup count.
 
 Only vectors of the named embedding model, with as many dimensions as the query, are compared.
 PostgreSQL refuses to compare vectors of different sizes, so without that condition one wrong row
-would fail every search that reaches it. The cost is that such a chunk is never found and nothing
-reports it: the check at upload is what keeps wrong vectors out of the table.
+would fail every search that reaches it. The cost is that such a chunk is never found. One
+without any vector for the model in use is counted in a warning at startup; one with a vector of
+the wrong size is reported by nothing: the checks at upload and re-index keep those out of the
+table.
 
 `/search` (`services/search.py`) and `/ask` (`services/ask.py`, through
 `retrieve_visible_passages`, the same statement with the chunk text) are its callers. It embeds the query before taking a
@@ -200,6 +203,27 @@ out cannot be stopped: Python cannot kill a thread, so the model finishes it, an
 waits behind it. The chunk cap (`CHUNK_MAX_CHARS`, 1000)
 keeps chunks under the model's 512-token input; it was measured with `make chunk-tokens` on
 real Markdown and holds for those files, not for any text (ADR 0001, update 2026-12-13).
+
+## Re-indexing
+
+`EMBEDDER=<target> make reindex` (`scripts/reindex.py`, `services/reindex.py`) gives every chunk
+a vector for another model beside the ones it has, while the app keeps serving. It reads the text
+of every tenant's chunks, which nothing the app serves may do, so its statements are in their own
+module (`data/reindex.py`), and a test fails if anything but the script reaches it.
+
+- Chunks without a vector for the model are read in batches by id, embedded with no connection
+  held, and stored in one short transaction per batch. A failed run keeps what it stored.
+- Only a chunk that still exists gets a vector. One that a delete or an update is removing at
+  that moment is locked by it and skipped, not waited for: waiting could deadlock with that
+  request. The run ends by counting what is left and exits 3 if there is any.
+- `PRUNE=<model-id>` deletes one model's vectors in batches, skipping locked rows for the same
+  reason. It refuses the configured model, and any other while a chunk lacks a vector for the
+  configured one.
+
+At startup the app counts the chunks without a vector for its own model, in a task beside the
+running app (`services/coverage.py`), and logs a warning if there are any. A count that fails is
+logged by its error's type; shutdown cancels one still running. How to switch models is in the
+README and ADR 0001 (update 2026-12-27).
 
 ## Invariants
 

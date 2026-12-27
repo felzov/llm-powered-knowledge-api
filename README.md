@@ -7,9 +7,10 @@ only from documents the caller is allowed to read, with citations the server has
 the retrieved text, or abstains when the documents do not contain the answer. Retrieval and answer
 quality are measured against a versioned golden set.
 
-> **Status: phase 6 of 8 (guardrails). The API authenticates API keys; stores, lists,
-> describes and deletes documents (`/documents`), chunking and embedding each upload; searches
-> the documents a caller may read (`/search`); and takes questions (`/ask`), next to `/health`,
+> **Status: phase 7 of 8 (updates, deletion, re-indexing). The API authenticates API keys;
+> stores, lists, describes, updates and deletes documents (`/documents`), chunking and embedding
+> each upload and update (`make reindex` adds vectors for another embedding model); searches the
+> documents a caller may read (`/search`); and takes questions (`/ask`), next to `/health`,
 > `/ready` and FastAPI's generated documentation (`/docs`, `/redoc`, `/openapi.json`). Embedding
 > uses a fake model unless the local one is switched on (below). `/ask` answers with a fake model
 > that always abstains unless the real one is switched on (`ANSWER_MODEL=anthropic`), which then
@@ -192,8 +193,8 @@ The `Content-Type` header is not checked, and a field sent twice counts with its
 
 Limits today: unless the local model is switched on (`make run` uses a fake one by default),
 the order of the results means nothing; documents uploaded before the chunk tables existed
-(migration `0002`) are not searchable until deleted and uploaded again; and the query is never
-logged, so a poor result cannot be traced to its query from the logs.
+(migration `0002`) are not searchable until updated with `PUT /documents/{id}`; and the query is
+never logged, so a poor result cannot be traced to its query from the logs.
 
 ## Asking a question
 
@@ -228,10 +229,12 @@ make budget TENANT=acme LIMIT_USD=1
 EMBEDDER=local ANSWER_MODEL=anthropic make run
 ```
 
-Documents uploaded while the fake embedder was on keep its vectors: upload them again with the
-local one before asking about them. On shutdown the app waits up to 10 s for budget settlements
-still running (`kill` or one Ctrl+C included); a second Ctrl+C or `kill -9` skips that wait, so
-check what is reserved with the API stopped and release it with `make budget … RELEASE=1`.
+Documents uploaded while the fake embedder was on have only its vectors: give them the local
+model's with `EMBEDDER=local make reindex` before asking about them (see [Switching the embedding
+model](#switching-the-embedding-model)). On shutdown the app waits up to 10 s for budget
+settlements still running (`kill` or one Ctrl+C included); a second Ctrl+C or `kill -9` skips that
+wait, so check what is reserved with the API stopped and release it with `make budget …
+RELEASE=1`.
 
 `make ask-smoke` sends one real call straight through the adapter (about 0.02 USD): a plumbing
 check on one easy question, not a quality measure. The recorded run
@@ -325,13 +328,43 @@ shows both 3 and 2, "cannot run", as an error). The committed run is
 
 Limits today: embeddings run one at a time on one thread, so a large upload delays the searches
 behind it; a call that times out while the model is working on it cannot be stopped, and the
-thread finishes it before taking the next; and vectors are kept per model, so **switching
-`EMBEDDER` leaves every document embedded by the other model unsearchable** (a search answers
-200 with no results, and nothing is logged) until it is deleted and uploaded again. The same
-holds for documents uploaded before the chunk tables existed. A document keeps the chunks it was
-stored with, so one uploaded before the cap changed keeps its longer chunks until it is deleted
-and uploaded again. Sending the same bytes to the same groups is not enough: it returns the
-stored document unchanged.
+thread finishes it before taking the next; and a document keeps the chunks it was stored with,
+so one uploaded before the cap changed keeps its longer chunks, and one uploaded before the
+chunk tables existed has none, until it is updated with `PUT /documents/{id}`, also with the
+same bytes. Uploading the same bytes to the same groups is not enough: it returns the stored
+document unchanged. A re-index does not chunk again either; it only adds vectors.
+
+### Switching the embedding model
+
+Vectors are kept per model, and a search compares only those of the model in use. So **after
+switching `EMBEDDER`, chunks without a vector for the new model are not found** (a search
+answers 200 without them) until a re-index has embedded them. From the fake to the local model:
+
+```bash
+make model                                      # once
+EMBEDDER=local make reindex                     # the app keeps serving with the old model
+# set EMBEDDER=local for the app and restart it
+EMBEDDER=local make reindex                     # what was uploaded in between
+EMBEDDER=local make reindex PRUNE=fake-embedder-v1   # optional: delete the old model's vectors
+```
+
+The re-index covers every tenant in `DATABASE_URL`'s database, embeds only what is missing and
+prints counts, so it can be run again at any time; it is free. If it says `incomplete`, some
+chunks were being deleted or were uploaded while it ran: run it again. Until the old vectors are
+pruned, switching back is a restart plus a re-index for what was uploaded since.
+
+`PRUNE=` refuses the model `EMBEDDER` names, and any other model while a chunk has no vector for
+the one `EMBEDDER` names. It cannot see what a running app uses: give it the same `EMBEDDER` as
+the app.
+
+When the app starts, it counts the chunks without a vector for its model and logs a warning if
+there are any. The start does not wait for the count, and `/ready` does not depend on it.
+
+Each of these counts reads every chunk in one statement, under the database's statement timeout
+(`DB_STATEMENT_TIMEOUT_MS`, default 5000). On a table large enough to pass it, the re-index
+stops with SQLSTATE `57014` and the app logs that it could not count; at what size was not
+measured. Raise it for the one command:
+`DB_STATEMENT_TIMEOUT_MS=60000 EMBEDDER=local make reindex`.
 
 ## Failure modes and limits
 
