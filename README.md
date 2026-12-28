@@ -29,7 +29,8 @@ what, how API keys are stored and why errors never quote the request:
 [ADR 0002](docs/adr/0002-access-control-and-api-keys.md). How answers are measured:
 [ADR 0004](docs/adr/0004-evaluation-method.md). How provider failures and spending are bounded:
 [ADR 0005](docs/adr/0005-provider-failures-and-budgets.md); what fails how is listed under
-[Failure modes and limits](#failure-modes-and-limits).
+[Failure modes and limits](#failure-modes-and-limits). What is guaranteed, by which test, and
+what is not: [guarantees](docs/guarantees.md).
 
 ## Getting started
 
@@ -404,7 +405,8 @@ Limits that remain, by design or not yet addressed:
   say.
 - **Budgets are pessimistic.** Each attempt reserves its worst case (about 4× the measured
   cost), so a tenant near its limit is refused questions it could have afforded; `spent` can
-  still end slightly above the limit, because a reply is charged what it cost.
+  still end above the limit, because the worst case is an estimate and a reply is charged what
+  it cost.
 - **No per-caller rate limit, lockout or alerting.** Budgets bound spending per tenant, not
   request volume; a wrong key is only answered with 401.
 - **One database role** reads every tenant's rows: isolation is enforced by the application's
@@ -415,7 +417,7 @@ Limits that remain, by design or not yet addressed:
   endpoint returns the old chunks and no question sends them to the model. A search or question
   that retrieved them a moment before still answers with what it read, and an upload answered
   200 names a document as it was at that moment: any of its readers may update it right after.
-  Nothing locks a document across a question (PLAN P7-D10).
+  Nothing locks a document across a question.
 - **Measured on one small golden set** (46 questions over the author's own documents): the
   numbers below say how this pipeline does on that set, not in general.
 
