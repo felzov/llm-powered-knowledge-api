@@ -8,7 +8,7 @@ One row per `/ask`: who asked, what happened, which chunks were found and cited,
 prompt version and model, how long it took and how many tokens it used. **No text**: not the
 question, the prompt, the answer or a quote (ADR 0003, rule 9).
 
-There are no foreign keys (PLAN D7): a row outlives the documents, chunks, principals and tenants
+There are no foreign keys: a row outlives the documents, chunks, principals and tenants
 it names, so deleting a document never has to touch the log, and the ids in it may point at
 nothing.
 

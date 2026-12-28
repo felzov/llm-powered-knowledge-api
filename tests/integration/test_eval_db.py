@@ -1,4 +1,4 @@
-"""`make eval-db`'s steps, on a scratch database whose name ends in `_test` (P5 S2)."""
+"""`make eval-db`'s steps, on a scratch database whose name ends in `_test`."""
 
 import asyncio
 from collections.abc import Callable

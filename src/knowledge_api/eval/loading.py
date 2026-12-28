@@ -1,7 +1,7 @@
 """Loading the eval corpus: the rules, without I/O (`services/eval_load.py` does the loading).
 
 The corpus is loaded into its own database, `knowledge_api_eval`, on the server DATABASE_URL
-names (PLAN P5-D1). Each tenant gets one loader principal in every group its documents need, so
+names. Each tenant gets one loader principal in every group its documents need, so
 it may upload them, and each distinct golden caller (tenant and groups) gets a principal in
 exactly those groups, for the harness to ask as. Principals are named from their groups, so
 loading again finds the same ones.

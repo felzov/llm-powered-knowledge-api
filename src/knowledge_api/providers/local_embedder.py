@@ -2,7 +2,7 @@
 
 The model is a file on disk, not a service. `make model` downloads it once into the cache
 directory; the app loads it from there and never downloads (`local_files_only`), so a missing
-model stops the app at startup instead of at the first upload (P3-D7).
+model stops the app at startup instead of at the first upload.
 
 The model is CPU work, so it runs in a thread: on the event loop it would stall every other
 request. The thread is the embedder's own, and there is one: embeddings run one at a time, so

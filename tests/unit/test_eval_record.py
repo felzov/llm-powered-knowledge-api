@@ -1,5 +1,5 @@
 """The run record built from scripted harness results, and the run script's own helpers
-(P5 criterion 4: every config field; a missing row and a stopped run are said so). No database."""
+(every config field; a missing row and a stopped run are said so). No database."""
 
 import json
 import subprocess

@@ -9,9 +9,9 @@ An exception no handler caught is logged here as its type and the stack frames, 
 message: a message can quote request or database values. A database error also shows
 PostgreSQL's error code, so an outage can be told from a bug. The client gets the
 `internal_error` envelope, except when the database is out of reach (refused, lost, no free
-pooled connection; `data.errors.is_database_unreachable`): that is 503 `not_ready` (P6-C6),
-logged under its own first line, `database unreachable`, with the frames all the same. The
-check goes by type, so a stray `OSError` from a bug would be labelled an outage, and an
+pooled connection; `data.errors.is_database_unreachable`): that is 503 `not_ready` (ADR
+0005, rule 7), logged under its own first line, `database unreachable`, with the frames all the
+same. The check goes by type, so a stray `OSError` from a bug would be labelled an outage, and an
 exhausted pool is usually this application's own doing: the frames are what tells them apart,
 and which statement a lost connection was running. Starlette's default would re-raise the
 exception, and the server would then log the full message.

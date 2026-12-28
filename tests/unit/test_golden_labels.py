@@ -1,4 +1,4 @@
-"""The golden set against the corpus (PLAN P5 criterion 1): no database, no model."""
+"""The golden set against the corpus: no database, no model."""
 
 import json
 from pathlib import Path

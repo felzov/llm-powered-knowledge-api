@@ -1,7 +1,7 @@
 """How many chunks have no vector for an embedding model: a count over every tenant, no text.
 
-Apart from `data/reindex.py`, which reads chunk text, because the app counts too, at startup
-(PLAN P7-D6): `tests/unit/test_vector_access.py` pins this module to counting.
+Apart from `data/reindex.py`, which reads chunk text, because the app counts too, at startup:
+`tests/unit/test_vector_access.py` pins this module to counting.
 """
 
 from typing import Final

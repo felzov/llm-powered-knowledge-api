@@ -20,7 +20,7 @@ What an attempt costs:
   the attempt may have been billed and its usage is unknown.
 
 Settling runs in a task shielded from cancellation, so a client that goes away or a deadline
-that cuts the attempt still settles it (decided 2026-12-18, criterion 3). If settling fails,
+that cuts the attempt still settles it (decided 2026-12-18). If settling fails,
 it is logged (type and SQLSTATE) and the call's result stands: the reservation stays held and
 the budget over-counts until the month ends or `make budget RELEASE=1` (fail closed, decided
 2026-12-20).

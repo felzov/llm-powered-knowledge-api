@@ -71,7 +71,8 @@ def test_the_committed_corpus_matches_its_manifest() -> None:
     assert all(e.commit is not None for e in copied)
 
 
-def test_each_project_belongs_to_the_tenant_context_names() -> None:
+def test_each_project_belongs_to_its_tenant() -> None:
+    # ADR 0004, rule 2.
     tenants = {e.repo: e.tenant for e in check_corpus(CORPUS).entries if not e.synthetic}
 
     assert tenants == {
@@ -83,7 +84,7 @@ def test_each_project_belongs_to_the_tenant_context_names() -> None:
 
 
 def test_only_the_chosen_documents_are_restricted_and_only_to_one_group() -> None:
-    # PLAN P5-D6, chosen by Max 2026-12-15: a restricted document is not also in `all`.
+    # ADR 0004, rule 2: a restricted document is not also in `all`.
     restricted = {e.path: e.groups for e in check_corpus(CORPUS).entries if e.groups != ("all",)}
 
     assert restricted == {

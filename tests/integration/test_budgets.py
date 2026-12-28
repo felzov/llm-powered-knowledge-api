@@ -426,7 +426,7 @@ def test_settling_a_reservation_whose_row_is_gone_raises(
 def test_settling_more_than_is_reserved_clamps_at_zero_and_still_records_the_cost(
     db_settings_for: Callable[..., Settings],
 ) -> None:
-    # What `make budget RELEASE=1` while a call runs causes. Decided 2026-12-20 (P6 S4): the
+    # What `make budget RELEASE=1` while a call runs causes. Decided 2026-12-20: the
     # release is clamped and reported, and the cost is recorded, rather than the settlement
     # refused by the CHECK and the spend lost.
     async def body(connection: AsyncConnection) -> list[Any]:
@@ -445,7 +445,7 @@ def test_settling_more_than_is_reserved_clamps_at_zero_and_still_records_the_cos
 def test_reserving_near_the_largest_amount_is_no_room_not_an_overflow(
     db_settings_for: Callable[..., Settings],
 ) -> None:
-    # Decided 2026-12-20 (P6 S4, B): the sum is taken in `numeric`; in `bigint` it would fail
+    # Decided 2026-12-20: the sum is taken in `numeric`; in `bigint` it would fail
     # with SQLSTATE 22003 instead of answering "no room".
     async def body(connection: AsyncConnection) -> list[Any]:
         tenant_id = await new_tenant(connection)

@@ -1,4 +1,4 @@
-"""Log audit at DEBUG of the phase 6 paths (PLAN P6 criterion 6).
+"""Log audit at DEBUG of the phase 6 paths (provider failures, budgets, a database out of reach).
 
 The served app (`create_app_from_settings`, so exactly what `make run` composes: retry around
 budget around the real adapter) answers from a mock transport, at `LOG_LEVEL=DEBUG` with every

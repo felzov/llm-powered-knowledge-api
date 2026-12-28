@@ -2,7 +2,7 @@
 
 Search compares only vectors of the model in use, so after `EMBEDDER` is switched a chunk without
 one is silently missing from every result. This makes that visible in the log. It changes
-nothing else: `/ready` does not depend on it (PLAN P7-D6), and a count that fails is logged, not
+nothing else: `/ready` does not depend on it, and a count that fails is logged, not
 raised.
 """
 

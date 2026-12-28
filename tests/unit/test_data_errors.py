@@ -96,5 +96,5 @@ def test_the_message_is_never_part_of_the_description() -> None:
 def test_only_an_outage_counts_as_an_unreachable_database(
     error: BaseException, unreachable: bool
 ) -> None:
-    # Decided 2026-12-21 (P6-C6): the connection class only; a slow or wrong query stays a 500.
+    # ADR 0005, rule 7: the connection class only; a slow or wrong query stays a 500.
     assert is_database_unreachable(error) is unreachable

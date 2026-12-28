@@ -1,4 +1,4 @@
-"""One real answer through the Anthropic adapter: `make ask-smoke` (PLAN P4-D6).
+"""One real answer through the Anthropic adapter: `make ask-smoke`.
 
 The tests prove the adapter against a mock transport; this checks it against the API once:
 that the request is accepted as built (schema, effort, cap), and that the reply comes back

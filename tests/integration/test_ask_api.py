@@ -130,7 +130,7 @@ def test_an_answer_carries_verified_citations_with_where_each_quote_is(
 def test_the_served_app_abstains_without_a_real_model(
     db_settings_for: Callable[..., Settings],
 ) -> None:
-    # No answer model given: the app's own abstaining fake (P4-D5).
+    # No answer model given: the app's own abstaining fake.
     async def scenario(
         client: httpx.AsyncClient, engine: AsyncEngine, app: FastAPI
     ) -> tuple[httpx.Response, list[Any]]:

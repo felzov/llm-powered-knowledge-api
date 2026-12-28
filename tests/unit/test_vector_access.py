@@ -5,16 +5,16 @@ A second query on these tables could forget who is asking, so adding one has to 
 This reads the source text; what the one query returns is tested against PostgreSQL in
 `tests/integration/test_retrieval.py`.
 
-There are two exceptions. The first, decided by Max on 2026-12-15 (PLAN P5 S2):
+There are two exceptions. The first, decided 2026-12-15:
 `data/inventory.py` reads every tenant's chunk boundaries and embedding model ids for the eval
 loader. It is pinned below to read no text and no vector, to search nothing, and to be reachable
 only from the eval loader, never from what the app serves.
 
-The second, decided by Max on 2026-12-22 (PLAN P7-D5): `data/reindex.py` reads every tenant's
+The second, decided 2026-12-22: `data/reindex.py` reads every tenant's
 chunk ids and text, and stores vectors for them, for `make reindex`. It is pinned below to read
 no other column, to search nothing, and to be reachable only from `scripts/reindex.py`. The
 count of chunks without a vector is apart from it, in `data/coverage.py`, because the app makes
-that count at startup (P7-D6): pinned to counting, no text.
+that count at startup: pinned to counting, no text.
 """
 
 import ast

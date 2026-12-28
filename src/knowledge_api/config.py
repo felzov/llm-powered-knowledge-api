@@ -63,7 +63,7 @@ class Settings(BaseSettings):
 
     # `/ask`: the best passage must score at least this (cosine similarity, 1 for the same
     # direction) or the answer is `insufficient_evidence` without asking the model. An assumption
-    # until the eval measures it (phase 5, ADR 0003 rule 2).
+    # the first eval runs gave no reason to change (ADR 0003 rule 2, ADR 0004).
     ask_min_score: float = Field(default=0.5, ge=-1.0, le=1.0)
     # How many passages the model sees when a request does not say (at most 10).
     ask_top_k: int = Field(default=5, ge=1, le=ASK_K_MAX)

@@ -170,7 +170,7 @@ def test_the_model_sees_only_readable_chunks_and_the_row_holds_no_text(
 def test_a_tenant_without_budget_gets_a_recorded_429_and_the_model_is_never_called(
     db_settings_for: Callable[..., Settings],
 ) -> None:
-    # The budget wrapper in the ask path, built for the caller (P6 S4): no row this month.
+    # The budget wrapper in the ask path, built for the caller: no row this month.
     model = FakeAnswerModel([])
 
     async def body(engine: AsyncEngine) -> tuple[ErrorCode, list[Any], Any]:

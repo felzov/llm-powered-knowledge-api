@@ -1,8 +1,8 @@
 """Updating a document: a new version whose chunks replace the old ones in one transaction.
 
-Real PostgreSQL, fake embedders, the service called directly (the route comes in P7 S2). A search
-made while an update is still open sees the old chunks, and after the commit the new ones: never
-a mix (PLAN P7 criterion 2).
+Real PostgreSQL, fake embedders, the service called directly (the route:
+`test_update_api.py`). A search made while an update is still open sees the old
+chunks, and after the commit the new ones: never a mix.
 """
 
 import asyncio
@@ -234,7 +234,7 @@ def test_an_update_is_a_new_version_whose_chunks_replace_the_old_ones(
 def test_the_same_bytes_again_are_still_a_new_version_with_new_chunks(
     db_settings_for: Callable[..., Settings],
 ) -> None:
-    # P7-D3: this is how a document is re-chunked with today's settings.
+    # This is how a document is re-chunked with today's settings.
     async def scenario(engine: AsyncEngine) -> tuple[dict[str, Any], dict[str, Any]]:
         w = await world(engine)
         before = await state(engine, w.document_id)
@@ -588,7 +588,7 @@ def test_vectors_of_the_wrong_size_on_an_update_are_refused_and_change_nothing(
 def test_a_document_stored_without_chunks_gets_them_by_an_update(
     db_settings_for: Callable[..., Settings],
 ) -> None:
-    # Phase 2 stored documents without chunks (P3-D5); an update chunks and embeds them (P7-D3).
+    # Phase 2 stored documents without chunks; an update chunks and embeds them.
     async def scenario(engine: AsyncEngine) -> tuple[dict[str, Any], set[tuple[UUID, int, str]]]:
         w = await world(engine)
         async with engine.begin() as connection:

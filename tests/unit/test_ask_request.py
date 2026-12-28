@@ -31,7 +31,7 @@ def test_k_from_one_to_the_maximum_is_accepted(k: int) -> None:
 
 
 def test_the_limits_are_the_planned_ones() -> None:
-    # P4-D4, written out: a test that only used the constants would follow any change to them.
+    # Written out: a test that only used the constants would follow any change to them.
     assert parse_ask_request(body(question="q", k=10)).k == 10
     with pytest.raises(DomainError):
         parse_ask_request(body(question="q", k=11))

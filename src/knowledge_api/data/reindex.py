@@ -1,7 +1,7 @@
 """The re-index's statements: chunks without a vector for a model, their new vectors, and
 removing the vectors of a model no longer used. (How many are missing: `data/coverage.py`.)
 
-These read every tenant's chunks, which nothing the app serves may do (PLAN P7-D5). They read a
+These read every tenant's chunks, which nothing the app serves may do. They read a
 chunk's id and text and nothing else, and are reachable only from `scripts/reindex.py`, through
 `services/reindex.py`: `tests/unit/test_vector_access.py` pins both.
 """

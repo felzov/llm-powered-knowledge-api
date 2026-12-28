@@ -1,4 +1,4 @@
-"""The eval loader's service steps without a database, and the scripts' exits (P5 S2)."""
+"""The eval loader's service steps without a database, and the scripts' exits."""
 
 import asyncio
 import hashlib

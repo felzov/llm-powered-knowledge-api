@@ -170,7 +170,7 @@ def test_the_embedder_is_chosen_from_the_environment(monkeypatch: pytest.MonkeyP
 def test_ask_defaults_are_the_planned_assumptions() -> None:
     loaded = settings()
 
-    # P4-D3 and P4-D4: assumptions until the eval measures them (phase 5).
+    # The values the recorded eval runs used (ADR 0004); 0.5 was kept after the first of them.
     assert (loaded.ask_min_score, loaded.ask_top_k) == (0.5, 5)
 
 

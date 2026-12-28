@@ -1,4 +1,4 @@
-"""Create the eval database if it is missing and migrate it: `make eval-db` (PLAN P5-D1).
+"""Create the eval database if it is missing and migrate it: `make eval-db`.
 
 The eval database, `knowledge_api_eval`, sits on the server DATABASE_URL names, with the same
 user; the database DATABASE_URL names is used only to issue `CREATE DATABASE`. Running it again

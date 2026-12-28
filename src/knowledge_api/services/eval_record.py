@@ -2,7 +2,7 @@
 and what came back, so a result can be traced and repeated.
 
 Built from the harness's results (`services/eval_run.py`) as plain JSON data; writing the file
-is the script's. The record holds question and answer text (P5-D4: a public corpus, eval data,
+is the script's. The record holds question and answer text (a public corpus, eval data,
 not a log); the console gets case ids and outcomes only (`console_lines`).
 
 - `config` holds every setting that shapes a result, and `config_digest` its hash, so two

@@ -198,7 +198,7 @@ def test_a_database_that_refuses_connections_answers_503_not_ready(
     caplog: pytest.LogCaptureFixture, method: str, path: str, body: dict[str, str] | None
 ) -> None:
     # A real refused connection: `make_app` points the engine at a port nothing listens on, and
-    # the key lookup is the first statement of every one of these routes (P6-C6).
+    # the key lookup is the first statement of every one of these routes (ADR 0005, rule 7).
     key = generate_key().plaintext
 
     with caplog.at_level(logging.DEBUG):

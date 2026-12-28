@@ -1,5 +1,5 @@
 """Which answer model the served app starts with (`ANSWER_MODEL`), how it is composed for each
-caller, and what it closes on shutdown (PLAN P6 S5, criteria 2 and 5).
+caller, and what it closes on shutdown.
 
 No provider is called: the adapter is built with a placeholder key and never asked.
 """
@@ -101,7 +101,7 @@ def test_the_real_model_is_retry_around_budget_around_one_adapter_per_caller(
 def test_without_credentials_the_real_model_stops_the_start_first(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # Criterion 5. Checked before the local model loads: a missing model would fail otherwise.
+    # Checked before the local model loads: a missing model would fail otherwise.
     without_credentials(monkeypatch, tmp_path)
 
     with pytest.raises(AnswerModelNotAvailableError) as raised:
@@ -125,7 +125,7 @@ def test_without_credentials_the_real_model_stops_the_start_first(
 def test_a_deadline_shorter_than_one_attempt_stops_the_start_without_its_value(
     values: dict[str, Any], message: str
 ) -> None:
-    # Criterion 2: one attempt is the adapter's 30 s plus the 5 s database margin.
+    # One attempt is the adapter's 30 s plus the 5 s database margin.
     with pytest.raises(ValueError, match=message) as raised:
         start(settings(answer_model="anthropic", **values))
 

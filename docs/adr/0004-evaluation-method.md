@@ -8,7 +8,7 @@
 The API's promises are about behaviour a unit test cannot settle: that it answers from the
 documents when they hold the answer, abstains when they do not, never leaks a document the caller
 may not read, and how often text planted in a document steers the model. Tests against fake
-providers prove the pipeline; only runs against the real model measure it (CLAUDE.md §10), and
+providers prove the pipeline; only runs against the real model measure it, and
 those cost money and vary from run to run (current Claude models take no `temperature`).
 
 Four things constrain the method:
