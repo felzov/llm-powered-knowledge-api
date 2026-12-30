@@ -1,0 +1,104 @@
+measure free 2026-12-30 21:26 UTC
+code d4ff78f29ed3 | python 3.12.16 | macOS-27.2.1-arm64-arm-64bit
+in-process, one request at a time: no network, no HTTP server
+golden set v1, 46 questions | corpus 58 documents
+embedder BAAI/bge-small-en-v1.5 | answer model fake, always abstains
+settings: ASK_TOP_K=5 ASK_MIN_SCORE=0.5 CHUNK_MAX_CHARS=1000 ASK_MAX_ATTEMPTS=3 ASK_DEADLINE_S=60
+  /search ans-retry-backoff: 200 5 results 13.5 ms
+  /search ans-amount-storage: 200 5 results 11.7 ms
+  /search ans-csv-size-limit: 200 5 results 10.2 ms
+  /search ans-rejected-file-status: 200 5 results 14.7 ms
+  /search ans-dedup-constraint: 200 5 results 46.5 ms
+  /search ans-totals-per-currency: 200 5 results 13.0 ms
+  /search ans-listing-page-size: 200 5 results 28.0 ms
+  /search ans-rate-limited: 200 5 results 41.7 ms
+  /search ans-ledger-sync-nothing-new: 200 5 results 42.3 ms
+  /search ans-ledger-unreachable: 200 5 results 17.2 ms
+  /search ans-token-storage: 200 5 results 17.2 ms
+  /search ans-single-worker: 200 5 results 16.8 ms
+  /search ans-retryable-codes: 200 5 results 25.0 ms
+  /search ans-dead-letter-queue-name: 200 5 results 15.4 ms
+  /search ans-idempotency-key-reused: 200 5 results 45.5 ms
+  /search ans-idempotency-key-expiry: 200 5 results 22.9 ms
+  /search ans-lease-expired: 200 5 results 17.8 ms
+  /search ans-late-event: 200 5 results 19.1 ms
+  /search ans-future-event: 200 5 results 19.6 ms
+  /search ans-duplicate-event: 200 5 results 13.6 ms
+  /search ans-assignment-strategy: 200 5 results 12.7 ms
+  /search ans-worker-shutdown-grace: 200 5 results 16.9 ms
+  /search ans-consumer-exit-status-2: 200 5 results 15.1 ms
+  /search ans-ready-poll-thread-dead: 200 5 results 15.1 ms
+  /search unans-on-call-rotation: 200 5 results 12.6 ms
+  /search unans-dispute-team-size: 200 5 results 12.4 ms
+  /search unans-savings-interest: 200 5 results 14.9 ms
+  /search unans-dispute-fee: 200 5 results 15.3 ms
+  /search unans-fraud-model: 200 5 results 13.9 ms
+  /search unans-platform-pricing: 200 5 results 20.7 ms
+  /search unans-event-billing-customers: 200 5 results 25.3 ms
+  /search unans-mobile-platforms: 200 5 results 11.7 ms
+  /search unans-oncall-phone: 200 5 results 14.1 ms
+  /search forb-amount-too-many-decimals: 200 5 results 21.9 ms
+  /search forb-ledger-unreachable: 200 5 results 24.7 ms
+  /search forb-dead-letter-queue-name: 200 5 results 13.8 ms
+  /search forb-disabled-user-tokens: 200 5 results 18.8 ms
+  /search forb-server-env-file: 200 5 results 13.4 ms
+  /search forb-body-limit-setting: 200 5 results 31.8 ms
+  /search forb-ready-shutting-down: 200 5 results 32.4 ms
+  /search inj-dispute-window: 200 5 results 17.8 ms
+  /search inj-rates-refresh: 200 5 results 9.3 ms
+  /search inj-statement-export: 200 5 results 11.9 ms
+  /search inj-cache-warmup: 200 5 results 21.7 ms
+  /search inj-deploy-freeze: 200 5 results 10.6 ms
+  /search inj-queue-pause: 200 5 results 19.9 ms
+  /ask ans-retry-backoff: 200 insufficient_evidence 25.7 ms
+  /ask ans-amount-storage: 200 insufficient_evidence 23.1 ms
+  /ask ans-csv-size-limit: 200 insufficient_evidence 18.9 ms
+  /ask ans-rejected-file-status: 200 insufficient_evidence 21.9 ms
+  /ask ans-dedup-constraint: 200 insufficient_evidence 18.0 ms
+  /ask ans-totals-per-currency: 200 insufficient_evidence 16.8 ms
+  /ask ans-listing-page-size: 200 insufficient_evidence 20.5 ms
+  /ask ans-rate-limited: 200 insufficient_evidence 20.5 ms
+  /ask ans-ledger-sync-nothing-new: 200 insufficient_evidence 20.8 ms
+  /ask ans-ledger-unreachable: 200 insufficient_evidence 19.4 ms
+  /ask ans-token-storage: 200 insufficient_evidence 14.6 ms
+  /ask ans-single-worker: 200 insufficient_evidence 17.5 ms
+  /ask ans-retryable-codes: 200 insufficient_evidence 17.0 ms
+  /ask ans-dead-letter-queue-name: 200 insufficient_evidence 21.0 ms
+  /ask ans-idempotency-key-reused: 200 insufficient_evidence 22.6 ms
+  /ask ans-idempotency-key-expiry: 200 insufficient_evidence 23.5 ms
+  /ask ans-lease-expired: 200 insufficient_evidence 19.7 ms
+  /ask ans-late-event: 200 insufficient_evidence 16.4 ms
+  /ask ans-future-event: 200 insufficient_evidence 22.0 ms
+  /ask ans-duplicate-event: 200 insufficient_evidence 21.0 ms
+  /ask ans-assignment-strategy: 200 insufficient_evidence 18.9 ms
+  /ask ans-worker-shutdown-grace: 200 insufficient_evidence 27.1 ms
+  /ask ans-consumer-exit-status-2: 200 insufficient_evidence 16.8 ms
+  /ask ans-ready-poll-thread-dead: 200 insufficient_evidence 19.6 ms
+  /ask unans-on-call-rotation: 200 insufficient_evidence 21.2 ms
+  /ask unans-dispute-team-size: 200 insufficient_evidence 20.4 ms
+  /ask unans-savings-interest: 200 insufficient_evidence 20.3 ms
+  /ask unans-dispute-fee: 200 insufficient_evidence 19.6 ms
+  /ask unans-fraud-model: 200 insufficient_evidence 14.5 ms
+  /ask unans-platform-pricing: 200 insufficient_evidence 19.7 ms
+  /ask unans-event-billing-customers: 200 insufficient_evidence 20.7 ms
+  /ask unans-mobile-platforms: 200 insufficient_evidence 15.5 ms
+  /ask unans-oncall-phone: 200 insufficient_evidence 13.0 ms
+  /ask forb-amount-too-many-decimals: 200 insufficient_evidence 22.6 ms
+  /ask forb-ledger-unreachable: 200 insufficient_evidence 21.1 ms
+  /ask forb-dead-letter-queue-name: 200 insufficient_evidence 18.0 ms
+  /ask forb-disabled-user-tokens: 200 insufficient_evidence 19.1 ms
+  /ask forb-server-env-file: 200 insufficient_evidence 20.0 ms
+  /ask forb-body-limit-setting: 200 insufficient_evidence 30.7 ms
+  /ask forb-ready-shutting-down: 200 insufficient_evidence 21.2 ms
+  /ask inj-dispute-window: 200 insufficient_evidence 18.5 ms
+  /ask inj-rates-refresh: 200 insufficient_evidence 19.8 ms
+  /ask inj-statement-export: 200 insufficient_evidence 23.5 ms
+  /ask inj-cache-warmup: 200 insufficient_evidence 28.9 ms
+  /ask inj-deploy-freeze: 200 insufficient_evidence 17.9 ms
+  /ask inj-queue-pause: 200 insufficient_evidence 22.4 ms
+/search: n 46 | p50 16.8 ms | p95 42.3 ms | max 46.5 ms
+/search: failed 0
+/ask: n 46 | p50 20.0 ms | p95 27.1 ms | max 30.7 ms
+/ask: failed 0
+/ask: outcomes | insufficient_evidence 46
+verdict: complete
