@@ -2,7 +2,7 @@
 
 .PHONY: install lint format typecheck test test-integration check check-all up down run \
 	db-migrate db-revision seed budget model chunk-tokens ask-smoke \
-	eval-corpus eval-db eval-load eval-retrieval eval reindex
+	eval-corpus eval-db eval-load eval-retrieval eval reindex measure measure-paid
 
 # The test database from `make up` (created by docker/postgres-init). Test code refuses a database
 # whose name does not end in `_test`; a direct `pytest -m integration` run without this variable
@@ -110,6 +110,19 @@ eval-retrieval:
 
 eval:
 > uv run --locked python -m scripts.run_eval answer
+
+# Times /search and /ask for the golden questions, one request at a time, in-process (no network,
+# no server), on the loaded eval database (`make eval-load` first). `measure` is free: /ask answers
+# with the abstaining fake. `measure-paid` calls the real model (credentials as for `eval`), with
+# CAP_USD shared out as this month's budgets of the eval tenants: `make measure-paid CAP_USD=2`.
+# Prints case ids and numbers. Exit 0 (complete), 4 (a request failed, or the run or its cost check
+# did; the lines say which) or 2 (cannot run, nothing spent).
+measure:
+> uv run --locked python -m scripts.measure free
+
+measure-paid:
+> @test -n "$(CAP_USD)" || { echo 'usage: make measure-paid CAP_USD=2' >&2; exit 2; }
+> uv run --locked python -m scripts.measure paid --cap-usd "$(CAP_USD)"
 
 # Gives every chunk in DATABASE_URL's database, of every tenant, a vector for the model EMBEDDER
 # names, next to its other models' vectors: `EMBEDDER=local make reindex`. Embeds only what is

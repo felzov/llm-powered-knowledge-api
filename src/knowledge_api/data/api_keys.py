@@ -75,6 +75,7 @@ _INSERT_KEY: Final = text(
     "INSERT INTO api_keys (principal_id, public_id, key_hash) "
     "VALUES (:principal_id, :public_id, :key_hash)"
 )
+_DELETE_KEY: Final = text("DELETE FROM api_keys WHERE public_id = :public_id")
 
 
 @dataclass(frozen=True)
@@ -162,3 +163,7 @@ async def insert_key(
     await connection.execute(
         _INSERT_KEY, {"principal_id": principal_id, "public_id": public_id, "key_hash": key_hash}
     )
+
+
+async def delete_key(connection: AsyncConnection, public_id: str) -> None:
+    await connection.execute(_DELETE_KEY, {"public_id": public_id})

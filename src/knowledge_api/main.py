@@ -167,7 +167,7 @@ def _make_adapter(settings: Settings) -> anthropic_model.AnthropicAnswerModel | 
     check_limits(
         max_attempts=settings.ask_max_attempts,
         deadline_s=settings.ask_deadline_s,
-        attempt_timeout_s=_ATTEMPT_TIMEOUT_S,
+        attempt_timeout_s=ATTEMPT_TIMEOUT_S,
     )
     try:
         adapter = anthropic_model.AnthropicAnswerModel()
@@ -186,7 +186,7 @@ def _make_adapter(settings: Settings) -> anthropic_model.AnthropicAnswerModel | 
 
 # One attempt as the retry wrapper sees it: the adapter's own limit, and the reserve and the
 # settlement around it (decided 2026-12-20).
-_ATTEMPT_TIMEOUT_S = anthropic_model.TIMEOUT_S + DB_TIME_MARGIN_S
+ATTEMPT_TIMEOUT_S = anthropic_model.TIMEOUT_S + DB_TIME_MARGIN_S
 _PRICES = TokenPrices.from_usd_per_mtok(
     anthropic_model.PRICE_IN_PER_MTOK, anthropic_model.PRICE_OUT_PER_MTOK
 )
@@ -215,7 +215,7 @@ def _model_for(
             ),
             max_attempts=settings.ask_max_attempts,
             deadline_s=settings.ask_deadline_s,
-            attempt_timeout_s=_ATTEMPT_TIMEOUT_S,
+            attempt_timeout_s=ATTEMPT_TIMEOUT_S,
         )
 
     return model_for

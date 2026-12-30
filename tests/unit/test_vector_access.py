@@ -251,5 +251,6 @@ def test_only_the_eval_loader_reaches_the_inventory() -> None:
     # nothing the app serves can call it.
     assert importers_of("knowledge_api.services.eval_load") == {
         "scripts/load_corpus.py",
+        "scripts/measure.py",
         "scripts/run_eval.py",
     }
