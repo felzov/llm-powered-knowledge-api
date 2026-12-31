@@ -61,25 +61,38 @@ default. No setting is needed for the commands above.
 
 ## Using the API
 
-There is no sign-up: a key is issued from the command line and printed once.
+There is no sign-up: a key is issued from the command line and printed once. This walkthrough needs
+the API running (above) and costs nothing. Two people of one tenant, and a document only one of them
+may read:
 
 ```bash
-KEY=$(make -s seed TENANT=acme PRINCIPAL=alice GROUPS=staff)   # creates what is missing
+ALICE=$(make -s seed TENANT=acme PRINCIPAL=alice GROUPS=staff)   # creates what is missing
+BOB=$(make -s seed TENANT=acme PRINCIPAL=bob GROUPS=sales)
 
-curl -X POST http://127.0.0.1:8000/documents -H "Authorization: Bearer $KEY" \
+curl -X POST http://127.0.0.1:8000/documents -H "Authorization: Bearer $ALICE" \
   -H "Content-Type: text/markdown" -H "Document-Title: Readme" -H "Document-Groups: staff" \
   --data-binary @README.md
 # 201 {"id": "...", "checksum_sha256": "...", "byte_size": ...}
+DOC=...   # the id from that answer
 
-curl -X POST http://127.0.0.1:8000/search -H "Authorization: Bearer $KEY" \
+curl http://127.0.0.1:8000/documents/$DOC -H "Authorization: Bearer $BOB"
+# 404 not_found, the same answer as for an id that does not exist
+
+curl -X POST http://127.0.0.1:8000/search -H "Authorization: Bearer $BOB" \
   -H "Content-Type: application/json" -d '{"query": "how do I run the tests?", "k": 3}'
-# 200 {"results": [{"document_id": "...", "heading_path": ["..."], "char_start": ..., "score": ...}]}
+# 200 {"results": []}
+# with $ALICE: {"results": [{"document_id": "...", "heading_path": ["..."], "score": ..., ...}]}
 
-curl -X POST http://127.0.0.1:8000/ask -H "Authorization: Bearer $KEY" \
+curl -X POST http://127.0.0.1:8000/ask -H "Authorization: Bearer $ALICE" \
   -H "Content-Type: application/json" -d '{"question": "How do I run the tests?"}'
 # 200 {"status": "abstained", "reason": "insufficient_evidence"}   with the default fakes
 # 200 {"status": "answered", "text": "...", "citations": [...]}    what a real model can give
+
+curl -i -X DELETE http://127.0.0.1:8000/documents/$DOC -H "Authorization: Bearer $ALICE"
+# 204; from now on Alice gets the 404 too, and no search or question finds the document
 ```
+
+What holds for every request:
 
 - **A document you may not read answers like one that does not exist**, byte for byte, and never
   appears in a search or reaches the model.
@@ -215,9 +228,10 @@ make eval-retrieval    # free: local embeddings only
 make eval              # paid: refuses to start if its worst case is over EVAL_MAX_COST (8 USD)
 ```
 
-Each run writes a new record to `eval/runs/`. Exit 0 means complete, 3 a leak or a chunk from a
-document the caller may not read, 4 incomplete, and 2 that it could not run and spent nothing (`make`
-itself shows each as an error and exits 2).
+Each run writes a new record to `eval/runs/`. The script exits 0 when complete, 3 for a leak or a
+chunk from a document the caller may not read, 4 when incomplete (a provider error, a run cut short,
+or a record that could not be written) and 2 when it could not run and spent nothing. `make` shows any
+of the last three as `Error 3`, `4` or `2`, and itself exits 2.
 
 ## License
 

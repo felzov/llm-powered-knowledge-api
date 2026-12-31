@@ -166,7 +166,7 @@ whole number from 1 to 10 (default `ASK_TOP_K`, 5). Body rules are as for search
 - **The answer's text is escaped Markdown**: `\`, `[`, `]`, `<`, `>` and `&` carry a backslash,
   so no link or image forms when it is rendered. A client that shows it as plain text shows the
   backslashes. A bare address (`https://…`) survives only if a cited passage holds it; any other
-  becomes `[link removed]`.
+  becomes `[link removed]`, which arrives escaped like the rest: `\[link removed\]`.
 
 | Answer | When |
 |---|---|

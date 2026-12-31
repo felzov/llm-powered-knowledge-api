@@ -236,7 +236,7 @@ message is left out because it can quote stored values.
 |---|---|
 | `42P01`, `42703` | a table or column is missing: `make db-migrate` |
 | `28P01`, `3D000` | a wrong password or database: see [`/ready`](#ready-answers-503-not_ready) |
-| `57014` | a query ran past `DB_STATEMENT_TIMEOUT_MS` (default 5000) |
+| `57014` | a query ran past `DB_STATEMENT_TIMEOUT_MS` (default 5000): retry once the database is less busy; if the same request always fails, raise the setting and restart the app |
 
 ## Operations
 
