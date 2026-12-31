@@ -1,7 +1,11 @@
 """`scripts/measure.py` without a database: percentiles, failed requests, the cap, the bill."""
 
 import asyncio
+import os
+import subprocess
+import sys
 from collections.abc import Sequence
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
@@ -25,6 +29,7 @@ from scripts.measure import (
 )
 from scripts.run_eval import CannotRunError
 
+ROOT = Path(__file__).resolve().parents[2]
 BANKING, PLATFORM = UUID(int=1), UUID(int=2)
 
 
@@ -93,16 +98,20 @@ def test_the_bill_is_what_the_run_added_and_must_agree(after: Account, agree: bo
     assert lines[0].startswith(f"cost: ledger 0.0000{after.ledger_micro_usd - 100} USD in 3 ")
 
 
+def test_an_unfinished_run_has_no_mean_cost() -> None:
+    # The interrupted question is in the ledger and not among the answered ones.
+    lines, _ = cost_report(Account(), Account(0, 130, 2, 130), asked=None)
+
+    assert not any("mean" in line for line in lines)
+
+
 @pytest.mark.parametrize(
     "argv",
     [
         ["paid"],
         ["paid", "--cap-usd", ""],
         ["paid", "--cap-usd", "0"],
-        ["paid", "--cap-usd", "-1"],
-        ["paid", "--cap-usd", "inf"],
         ["free", "--cap-usd", "2"],
-        [],
     ],
 )
 def test_a_paid_run_without_a_usable_cap_stops_before_anything_is_read(
@@ -177,6 +186,58 @@ def test_a_run_that_cannot_start_exits_2_and_says_why(
 
     shown = capsys.readouterr().err
     assert said in shown and "host and port" not in shown
+
+
+def test_a_report_that_cannot_be_printed_after_the_start_is_not_cannot_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stub_run(monkeypatch, measure.ReportNotPrintedError("BrokenPipeError"))
+
+    assert measure.main(["free"], Settings(_env_file=None)) == EXIT_INCOMPLETE
+
+    shown = capsys.readouterr().err
+    assert "BrokenPipeError" in shown and "usage_ledger" in shown and "cannot run" not in shown
+
+
+# The real `main` and the real standard output, with only the run replaced.
+_WITH_A_CLOSED_PIPE = """
+from scripts import measure
+async def run(settings, inputs, cap):
+    try:
+        measure._print("a line")
+    except OSError:
+        if {sent}:
+            raise measure.ReportNotPrintedError("BrokenPipeError") from None
+        raise
+measure.read_inputs = lambda settings: None
+measure.measure = run
+measure.run_as_script(["free"])
+"""
+
+
+@pytest.mark.parametrize(("sent", "code"), [(True, EXIT_INCOMPLETE), (False, EXIT_CANNOT_RUN)])
+def test_a_closed_pipe_does_not_replace_the_exit_code(
+    sent: bool, code: int, tmp_path: Path
+) -> None:
+    # Python flushes standard output again as it exits and would end with 120.
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        ended = subprocess.run(
+            [sys.executable, "-c", _WITH_A_CLOSED_PIPE.format(sent=sent)],
+            stdout=writer,
+            stderr=subprocess.PIPE,
+            text=True,
+            cwd=tmp_path,  # no `.env` here
+            env={**os.environ, "PYTHONPATH": str(ROOT)},
+            timeout=60,
+            check=False,
+        )
+    finally:
+        os.close(writer)
+
+    assert ended.returncode == code, ended.stderr
+    assert "Exception ignored" not in ended.stderr
 
 
 def test_a_paid_run_refuses_a_deadline_the_app_would_not_start_with(

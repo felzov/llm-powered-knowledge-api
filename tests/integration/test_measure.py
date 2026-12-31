@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from knowledge_api.config import Settings
 from knowledge_api.data.budgets import reserve_budget, settle_budget, upsert_limit
+from knowledge_api.data.engine import make_engine
 from knowledge_api.domain.cost import Reservation, period_start
 from knowledge_api.eval.loading import LoadError
 from knowledge_api.main import AnswerModelNotAvailableError
@@ -77,6 +78,7 @@ def test_a_free_run_times_every_question_on_both_endpoints(
     code, lines = run(settings)
 
     assert code == EXIT_OK and lines[-1] == "verdict: complete"
+    assert lines[0].startswith("measure free ")
     for endpoint in ("/search", "/ask"):
         [found] = [line for line in lines if line.startswith(f"{endpoint}: n ")]
         assert found.startswith(f"{endpoint}: n {CASES} | p50 ")
@@ -105,6 +107,7 @@ def test_a_paid_run_costs_what_the_ledger_says_with_nothing_left_reserved(
 
     assert code == EXIT_OK, lines
     assert len(seen) == CASES + 1
+    assert lines[0].startswith("measure paid ")
     total = CASES * REPLY_COST
     assert (
         f"cost: ledger 0.{total:06d} USD in {CASES + 1} attempts | "
@@ -226,6 +229,7 @@ def test_a_run_cut_short_still_reports_its_cost_and_removes_its_keys(
 
     assert code == EXIT_INCOMPLETE
     assert "stopped part way: ConnectionResetError" in lines
+    assert not any("mean" in line for line in lines)
     assert any(line.startswith(f"cost: ledger 0.{REPLY_COST:06d} USD in 1 ") for line in lines)
     assert rows(settings, "SELECT count(*) FROM api_keys") == [(0,)]
 
@@ -237,41 +241,47 @@ def test_a_database_changed_during_the_run_makes_it_incomplete(
 
     async def then_a_document_goes(app: Any, *args: Any) -> None:
         await send_all(app, *args)
-        async with app.state.ask._engine.begin() as connection:
-            await connection.execute(
-                text("DELETE FROM documents WHERE id = (SELECT id FROM documents LIMIT 1)")
-            )
+        engine = make_engine(settings)
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text("DELETE FROM documents WHERE id = (SELECT id FROM documents LIMIT 1)")
+                )
+        finally:
+            await engine.dispose()
 
     monkeypatch.setattr(script, "send_all", then_a_document_goes)
 
     code, lines = run(settings)
 
     assert code == EXIT_INCOMPLETE
-    assert any(line.startswith("stopped part way: ") and "not stored" in line for line in lines)
+    [failed] = [line for line in lines if line.startswith("check after the run failed: ")]
+    assert "not stored" in failed
 
 
 # Kept out of the `raise` lines: a printed frame quotes the source line, never the message.
 SECRET_TEXT = "text that must not be printed"
 
 
-def refuse(monkeypatch: pytest.MonkeyPatch, owner: Any, name: str, error: Exception) -> None:
+def refuse(monkeypatch: pytest.MonkeyPatch, owner: Any, name: str, error: BaseException) -> None:
     async def fails(*args: Any) -> None:
         raise error
 
     monkeypatch.setattr(owner, name, fails)
 
 
+@pytest.mark.parametrize("kind", [ConnectionRefusedError, ValueError])
 def test_a_cost_that_cannot_be_read_is_said_to_be_unknown(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, kind: type[Exception]
 ) -> None:
     provider(monkeypatch, [(200, REPLY)] * CASES)
-    refuse(monkeypatch, script, "read_account", ConnectionRefusedError(SECRET_TEXT))
+    refuse(monkeypatch, script, "read_account", kind(SECRET_TEXT))
 
     code, lines = run(paid(settings), CAP_USD)
 
     assert code == EXIT_INCOMPLETE and lines[-1] == "verdict: INCOMPLETE"
     [cost] = [line for line in lines if line.startswith("cost")]
-    assert cost.startswith("cost: NOT READ (ConnectionRefusedError)")
+    assert cost.startswith(f"cost: NOT READ ({kind.__name__})")
     assert f"{period_start(datetime.now(UTC)):%Y-%m}" in cost
     assert SECRET_TEXT not in "\n".join(lines)
 
@@ -376,3 +386,84 @@ def test_a_temporary_key_is_its_own_callers_and_only_those_keys_are_deleted(
     run_with_engine(settings, body)
 
     assert rows(settings, "SELECT count(*) FROM api_keys") == [(1,)]
+
+
+def breaks_at(prefix: str, lines: list[str]) -> Callable[[str], None]:
+    """Output that takes lines until one starts with `prefix`, and fails from then on."""
+    broken = False
+
+    def out(line: str) -> None:
+        nonlocal broken
+        broken = broken or line.startswith(prefix)
+        if broken:
+            raise BrokenPipeError(SECRET_TEXT)
+        lines.append(line)
+
+    return out
+
+
+def run_printing_to(settings: Settings, out: Callable[[str], None]) -> None:
+    async def body(engine: AsyncEngine) -> None:
+        await loaded(engine)
+        await measure(paid(settings), INPUTS, CAP_USD, out=out)
+
+    run_with_engine(settings, body)
+
+
+@pytest.mark.parametrize("fails_from", ["cost: ", "verdict: "])
+def test_output_that_breaks_after_the_requests_is_never_cannot_run(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, fails_from: str
+) -> None:
+    provider(monkeypatch, [(200, REPLY)] * CASES)
+    lines: list[str] = []
+
+    # Not an `OSError`, which `main` takes for a database that was out of reach at the start.
+    with pytest.raises(script.ReportNotPrintedError, match="BrokenPipeError") as stopped:
+        run_printing_to(settings, breaks_at(fails_from, lines))
+
+    # The cost is the first thing printed after the requests, or else it is in the error.
+    printed, unprinted = "\n".join(lines), str(stopped.value)
+    assert "cost: ledger " in (unprinted if fails_from == "cost: " else printed)
+    assert SECRET_TEXT not in unprinted
+    assert rows(settings, "SELECT count(*) FROM api_keys") == [(0,)]
+
+
+def test_broken_output_hides_neither_the_cost_nor_the_error_before_it(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider(monkeypatch, [])
+    refuse(monkeypatch, script, "send_all", RuntimeError(SECRET_TEXT))
+    refuse(monkeypatch, measurement, "delete_key", ConnectionResetError(SECRET_TEXT))
+
+    with pytest.raises(script.ReportNotPrintedError) as stopped:
+        run_printing_to(settings, breaks_at("cost: ", []))
+
+    unprinted = str(stopped.value)
+    assert unprinted.startswith("BrokenPipeError while handling RuntimeError\ncost: ledger ")
+    assert "temporary API keys NOT deleted (ConnectionResetError)" in unprinted
+    assert SECRET_TEXT not in unprinted
+
+
+def test_output_that_breaks_before_the_first_request_is_cannot_run(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = provider(monkeypatch, [])
+
+    with pytest.raises(BrokenPipeError):
+        run_printing_to(settings, breaks_at("measure paid ", []))
+
+    assert seen == []
+    assert rows(settings, "SELECT count(*) FROM tenant_budgets") == [(0,)]
+
+
+def test_ctrl_c_while_the_cost_is_read_says_that_it_is_unknown(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider(monkeypatch, [(200, REPLY)] * CASES)
+    refuse(monkeypatch, script, "read_account", asyncio.CancelledError())
+    lines: list[str] = []
+
+    with pytest.raises(asyncio.CancelledError):
+        run_printing_to(settings, lines.append)
+
+    assert lines[-1].startswith("cost: NOT READ (asyncio.exceptions.CancelledError)")

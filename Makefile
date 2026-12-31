@@ -111,10 +111,11 @@ eval-retrieval:
 eval:
 > uv run --locked python -m scripts.run_eval answer
 
-# Times /search and /ask for the golden questions, one request at a time, in-process (no network,
-# no server), on the loaded eval database (`make eval-load` first). `measure` is free: /ask answers
-# with the abstaining fake. `measure-paid` calls the real model (credentials as for `eval`), with
-# CAP_USD shared out as this month's budgets of the eval tenants: `make measure-paid CAP_USD=2`.
+# Times /search and /ask for the golden questions, one request at a time, in-process (no HTTP
+# server, no network between client and app), on the loaded eval database (`make eval-load` first).
+# `measure` is free: /ask answers with the abstaining fake. `measure-paid` calls the real model
+# (credentials as for `eval`), with CAP_USD shared out as this month's budgets of the eval tenants:
+# `make measure-paid CAP_USD=2`.
 # Prints case ids and numbers. Exit 0 (complete), 4 (a request failed, or the run or its cost check
 # did; the lines say which) or 2 (cannot run, nothing spent).
 measure:

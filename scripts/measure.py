@@ -3,13 +3,23 @@
 Needs `make model`, `make eval-db` and `make eval-load`. The app `make run` serves is started in
 this process on the eval database with the local embedder, and each golden question is sent as its
 caller would send it, with an API key: first all to `/search`, then all to `/ask`, one request at a
-time. So a time holds authentication, embedding, retrieval, the answer model and `query_log`, and
-leaves out the network and the HTTP server. It says nothing about concurrent requests.
+time. A time holds everything the app does for the request: authentication, embedding, retrieval,
+and for `/ask` the answer model and `query_log`, in a paid run also each attempt's reservation and
+settlement, the call to the provider over the network, and the waits between attempts. It leaves
+out the network between client and app and the HTTP server, and says nothing about concurrent
+requests.
+
+The first request does not find a cold database: the check before the run reads every chunk row,
+then one uncounted `/search` goes first, and a paid run has also retrieved for every question, to
+price it. `/ask` comes after `/search`. So compare neither the two endpoints nor the two modes'
+`/search` closely.
 
 - `free`: `/ask` answers with the fake that always abstains. No cost.
 - `paid`: the real model, behind the app's own retries and tenant budgets. `--cap-usd` is shared
   out as budgets by each tenant's worst case, so the budget refuses what could pass the cap; like
-  any budget it can be passed by a reply that costs more than its worst case.
+  any budget it can be passed by a reply that costs more than its worst case. The cost printed is
+  what `usage_ledger` was charged, not the provider's bill: an attempt whose usage is unknown (a
+  timeout, a lost connection) is charged its worst case.
 
 Only 200s are in the percentiles (nearest rank). Every other answer is counted beside them and
 makes the run incomplete, so a refusal that took 3 ms never makes `/ask` look fast. An abstention
@@ -20,12 +30,16 @@ and for a paid run `usage_ledger` rows and this month's budgets; its API keys ar
 
 Prints case ids, codes and numbers, never a question or an answer. Exit 0: complete. 4: a request
 failed, or the run stopped part way, or the budgets, the ledger or the database are not as they
-should be afterwards. 2: it could not start; nothing was spent. 1 is left to Python.
+should be afterwards, or the report could not be printed. 2: it could not start; nothing was spent.
+1 is left to Python. Ctrl-C prints what it cost and what was measured, then ends without a verdict.
+If the output is gone by then (`| tee` ends on Ctrl-C too), the cost goes to standard error; to keep
+a record, send the output to a file.
 """
 
 import argparse
 import asyncio
 import math
+import os
 import platform
 import sys
 import time
@@ -34,7 +48,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import Final
+from typing import Final, NoReturn
 from uuid import UUID
 
 import httpx
@@ -204,8 +218,12 @@ def share_out(cap: int, worst: Mapping[UUID, int]) -> dict[UUID, int]:
     return {tenant_id: cap * part // total for tenant_id, part in worst.items()}
 
 
-def cost_report(before: Account, after: Account, asked: int) -> tuple[list[str], bool]:
-    """What the run cost, and whether budgets and ledger agree on it with nothing left held."""
+def cost_report(before: Account, after: Account, asked: int | None) -> tuple[list[str], bool]:
+    """What the run cost, and whether budgets and ledger agree on it with nothing left held.
+
+    `asked` is the number of questions, or None if not all were answered: then there is no mean,
+    because the ledger also holds what the failed or interrupted ones cost.
+    """
     spent = after.spent_micro_usd - before.spent_micro_usd
     ledger = after.ledger_micro_usd - before.ledger_micro_usd
     held = after.reserved_micro_usd - before.reserved_micro_usd
@@ -216,12 +234,12 @@ def cost_report(before: Account, after: Account, asked: int) -> tuple[list[str],
         f"budgets spent {format_usd(spent)} USD | still reserved {format_usd(held)} USD",
         f"cost check: {'ok' if agree else 'FAILED: budgets and ledger disagree, or some is held'}",
     ]
-    if asked:
+    if asked is not None:
         lines.insert(1, f"cost per question: mean {format_usd(ledger // asked)} USD, n {asked}")
     return lines, agree
 
 
-def cost_not_read(error: Exception, period: date) -> str:
+def cost_not_read(error: BaseException, period: date) -> str:
     return (
         f"cost: NOT READ ({describe_error(error)}); paid calls may have been made: "
         f"see usage_ledger for {period:%Y-%m}"
@@ -231,13 +249,28 @@ def cost_not_read(error: Exception, period: date) -> str:
 # --- the run ---
 
 
+class ReportNotPrintedError(Exception):
+    """Requests were sent, then printing failed.
+
+    The message holds the type of what failed, the type of the error being handled at the time, if
+    any, and the lines that were not printed, the cost usually first.
+
+    Not an `OSError`, though a closed pipe or a full disk is one: `main` takes those for a
+    database that was out of reach, and says that nothing was spent.
+    """
+
+
+def _print(line: str) -> None:
+    # Flushed, so that a failure shows here and not only when Python exits.
+    print(line, flush=True)
+
+
 async def measure(
     settings: Settings,
     inputs: Inputs,
     cap: int | None,
     *,
-    now: Callable[[], datetime] = lambda: datetime.now(UTC),
-    out: Callable[[str], None] = print,
+    out: Callable[[str], None] = _print,
 ) -> int:
     """One run on `settings`' database; `cap` in micro-USD for a paid run, None for a free one.
 
@@ -245,7 +278,7 @@ async def measure(
     """
     engine = make_engine(settings)
     try:
-        return await _measure(engine, settings, inputs, cap, now(), out)
+        return await _measure(engine, settings, inputs, cap, out)
     finally:
         await engine.dispose()
 
@@ -255,9 +288,26 @@ async def _measure(
     settings: Settings,
     inputs: Inputs,
     cap: int | None,
-    started_at: datetime,
     out: Callable[[str], None],
 ) -> int:
+    started_at = datetime.now(UTC)
+    sending = complete = finished = keys_left = False
+
+    unprinted: list[str] = []  # why printing first failed, then each line lost since
+
+    def say(line: str) -> None:
+        try:
+            out(line)
+        except OSError as error:
+            if not sending:
+                raise
+            if not unprinted:
+                handled = error.__context__
+                during = "" if handled is None else f" while handling {describe_error(handled)}"
+                unprinted.append(f"{describe_error(error)}{during}")
+            unprinted.append(line)
+            raise ReportNotPrintedError("\n".join(unprinted)) from None
+
     async def verified() -> dict[Caller, Principal]:
         return await verify_eval_database(
             engine,
@@ -268,12 +318,12 @@ async def _measure(
 
     principals = await verified()
     for line in header(settings, inputs, started_at):
-        out(line)
+        say(line)
     shares: dict[UUID, int] = {}
     if cap is not None:
         worst = await worst_cases(engine, settings, inputs.golden, principals)
         shares = share_out(cap, worst)
-        out(
+        say(
             f"cap {format_usd(cap)} USD | worst case of one attempt per question "
             f"{format_usd(sum(worst.values()))} USD"
         )
@@ -281,13 +331,11 @@ async def _measure(
     period = period_start(started_at)
     samples: list[Sample] = []
     before: Account | None = None
-    sending = complete = False
-    keys_left = False
 
     def report_keys_left(error: Exception) -> None:
         nonlocal keys_left
         keys_left = True
-        out(f"{len(principals)} temporary API keys NOT deleted ({describe_error(error)})")
+        say(f"{len(principals)} temporary API keys NOT deleted ({describe_error(error)})")
 
     try:
         async with temporary_keys(engine, principals, report_keys_left) as keys:
@@ -300,34 +348,41 @@ async def _measure(
                     sending = True
                     await send_all(app, inputs.golden, keys, samples)
             finally:
-                # However it ended, Ctrl-C included: what was measured, then what it cost.
-                if sending:
-                    complete = _report(samples, inputs.golden, out)
+                # However it ended, Ctrl-C included: what it cost, then what was measured.
+                complete = _all_answered(samples, inputs.golden)
                 if before is not None:
                     # Reported here, so it never takes the place of the error that ended the run.
                     try:
                         after = await read_account(engine, shares, period)
-                    except (OSError, SQLAlchemyError) as error:
+                    except asyncio.CancelledError as error:
+                        say(cost_not_read(error, period))
+                        raise
+                    except Exception as error:
                         lines, agree = [cost_not_read(error, period)], False
                     else:
-                        asked = sum(sample.endpoint == "/ask" for sample in samples)
+                        asked = len(inputs.golden.cases) if complete else None
                         lines, agree = cost_report(before, after, asked)
                     complete = complete and agree
                     for line in lines:
-                        out(line)
+                        say(line)
+                if sending:
+                    _report(samples, say)
+        finished = True
         await verified()
+    except ReportNotPrintedError:
+        raise
     except Exception as error:
         # Any type: once requests were sent, money may be spent, and "cannot run" would be wrong.
         if not sending:
             raise
         reason = str(error) if isinstance(error, LoadError) else describe_error(error)
-        out(f"stopped part way: {reason}")
+        say(f"{'check after the run failed' if finished else 'stopped part way'}: {reason}")
         if not isinstance(error, (LoadError, OSError, SQLAlchemyError)):
             # A bug: where it happened. Frames are code locations, without the message.
-            out("".join(traceback.format_tb(error.__traceback__)).rstrip())
+            say("".join(traceback.format_tb(error.__traceback__)).rstrip())
         complete = False
     complete = complete and not keys_left
-    out(f"verdict: {'complete' if complete else 'INCOMPLETE'}")
+    say(f"verdict: {'complete' if complete else 'INCOMPLETE'}")
     return EXIT_OK if complete else EXIT_INCOMPLETE
 
 
@@ -343,7 +398,7 @@ def header(settings: Settings, inputs: Inputs, started_at: datetime) -> list[str
         f"measure {PAID if real else FREE} {started_at:%Y-%m-%d %H:%M} UTC",
         f"code {inputs.git_sha[:12]}{' (with uncommitted changes)' if inputs.git_dirty else ''} | "
         f"python {platform.python_version()} | {platform.platform()}",
-        "in-process, one request at a time: no network, no HTTP server",
+        "in-process, one request at a time: no HTTP server, no network between client and app",
         f"golden set v{inputs.golden.dataset_version}, {len(inputs.golden.cases)} questions | "
         f"corpus {len(inputs.corpus.manifest.entries)} documents",
         f"embedder {configured_model_id(settings)} | answer model {model}",
@@ -353,17 +408,20 @@ def header(settings: Settings, inputs: Inputs, started_at: datetime) -> list[str
     ]
 
 
-def _report(samples: Sequence[Sample], golden: GoldenSet, out: Callable[[str], None]) -> bool:
-    """Print every sample and the summaries; whether each question got a 200 from each endpoint."""
+def _all_answered(samples: Sequence[Sample], golden: GoldenSet) -> bool:
+    """Whether each question got a 200 from each endpoint."""
+    return len(samples) == 2 * len(golden.cases) and all(s.status == 200 for s in samples)
+
+
+def _report(samples: Sequence[Sample], say: Callable[[str], None]) -> None:
     for sample in samples:
-        out(
+        say(
             f"  {sample.endpoint} {sample.case_id}: {sample.status} {sample.outcome} "
             f"{sample.ms:.1f} ms"
         )
     for endpoint in ("/search", "/ask"):
         for line in summary(samples, endpoint):
-            out(line)
-    return len(samples) == 2 * len(golden.cases) and all(s.status == 200 for s in samples)
+            say(line)
 
 
 # --- entry point ---
@@ -427,6 +485,13 @@ def main(argv: Sequence[str] | None = None, settings: Settings | None = None) ->
         if mode == PAID:
             check_retry_limits(chosen)
         return asyncio.run(measure(chosen, read_inputs(chosen), cap))
+    except ReportNotPrintedError as error:
+        print(
+            f"the report could not be printed: {error}\n"
+            "Requests were sent; what a paid run cost is in usage_ledger",
+            file=sys.stderr,
+        )
+        return EXIT_INCOMPLETE
     except (
         AnswerModelNotAvailableError,
         CannotRunError,
@@ -443,5 +508,16 @@ def main(argv: Sequence[str] | None = None, settings: Settings | None = None) ->
     return EXIT_CANNOT_RUN
 
 
+def run_as_script(argv: Sequence[str] | None = None) -> NoReturn:
+    code = main(argv)
+    try:
+        sys.stdout.flush()
+    except OSError:
+        # What could not be printed is still buffered. Python would flush it again as it exits,
+        # fail, and exit 120 instead of `code`.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    sys.exit(code)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    run_as_script()
