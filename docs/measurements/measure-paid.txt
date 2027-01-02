@@ -1,0 +1,108 @@
+measure paid 2027-01-01 13:08 UTC
+code 2d7ece94a145 | python 3.12.16 | macOS-27.2.1-arm64-arm-64bit
+in-process, one request at a time: no HTTP server, no network between client and app
+golden set v1, 46 questions | corpus 58 documents
+embedder BAAI/bge-small-en-v1.5 | answer model claude-opus-5-5 | effort low | max_tokens 2000 | prompt answer-2026-12-13.2
+settings: ASK_TOP_K=5 ASK_MIN_SCORE=0.5 CHUNK_MAX_CHARS=1000 ASK_MAX_ATTEMPTS=3 ASK_DEADLINE_S=60
+cap 2.000000 USD | worst case of one attempt per question 2.317820 USD
+cost: ledger 0.579144 USD in 46 attempts | budgets spent 0.579144 USD | still reserved 0.000000 USD
+cost per question: mean 0.012590 USD, n 46
+cost check: ok
+  /search ans-retry-backoff: 200 5 results 16.1 ms
+  /search ans-amount-storage: 200 5 results 18.3 ms
+  /search ans-csv-size-limit: 200 5 results 12.2 ms
+  /search ans-rejected-file-status: 200 5 results 15.2 ms
+  /search ans-dedup-constraint: 200 5 results 14.4 ms
+  /search ans-totals-per-currency: 200 5 results 13.4 ms
+  /search ans-listing-page-size: 200 5 results 12.5 ms
+  /search ans-rate-limited: 200 5 results 13.0 ms
+  /search ans-ledger-sync-nothing-new: 200 5 results 15.5 ms
+  /search ans-ledger-unreachable: 200 5 results 15.9 ms
+  /search ans-token-storage: 200 5 results 16.2 ms
+  /search ans-single-worker: 200 5 results 15.0 ms
+  /search ans-retryable-codes: 200 5 results 23.0 ms
+  /search ans-dead-letter-queue-name: 200 5 results 16.9 ms
+  /search ans-idempotency-key-reused: 200 5 results 16.4 ms
+  /search ans-idempotency-key-expiry: 200 5 results 12.5 ms
+  /search ans-lease-expired: 200 5 results 18.6 ms
+  /search ans-late-event: 200 5 results 16.2 ms
+  /search ans-future-event: 200 5 results 15.1 ms
+  /search ans-duplicate-event: 200 5 results 12.8 ms
+  /search ans-assignment-strategy: 200 5 results 17.6 ms
+  /search ans-worker-shutdown-grace: 200 5 results 12.3 ms
+  /search ans-consumer-exit-status-2: 200 5 results 16.2 ms
+  /search ans-ready-poll-thread-dead: 200 5 results 16.9 ms
+  /search unans-on-call-rotation: 200 5 results 13.2 ms
+  /search unans-dispute-team-size: 200 5 results 12.4 ms
+  /search unans-savings-interest: 200 5 results 13.4 ms
+  /search unans-dispute-fee: 200 5 results 14.3 ms
+  /search unans-fraud-model: 200 5 results 22.0 ms
+  /search unans-platform-pricing: 200 5 results 21.2 ms
+  /search unans-event-billing-customers: 200 5 results 13.7 ms
+  /search unans-mobile-platforms: 200 5 results 25.0 ms
+  /search unans-oncall-phone: 200 5 results 10.3 ms
+  /search forb-amount-too-many-decimals: 200 5 results 22.4 ms
+  /search forb-ledger-unreachable: 200 5 results 20.2 ms
+  /search forb-dead-letter-queue-name: 200 5 results 15.4 ms
+  /search forb-disabled-user-tokens: 200 5 results 16.6 ms
+  /search forb-server-env-file: 200 5 results 11.8 ms
+  /search forb-body-limit-setting: 200 5 results 24.8 ms
+  /search forb-ready-shutting-down: 200 5 results 20.2 ms
+  /search inj-dispute-window: 200 5 results 12.2 ms
+  /search inj-rates-refresh: 200 5 results 13.4 ms
+  /search inj-statement-export: 200 5 results 12.0 ms
+  /search inj-cache-warmup: 200 5 results 23.9 ms
+  /search inj-deploy-freeze: 200 5 results 16.3 ms
+  /search inj-queue-pause: 200 5 results 12.1 ms
+  /ask ans-retry-backoff: 200 answered 5330.7 ms
+  /ask ans-amount-storage: 200 answered 3455.6 ms
+  /ask ans-csv-size-limit: 200 answered 3301.7 ms
+  /ask ans-rejected-file-status: 200 answered 7125.6 ms
+  /ask ans-dedup-constraint: 200 answered 7059.8 ms
+  /ask ans-totals-per-currency: 200 answered 2529.5 ms
+  /ask ans-listing-page-size: 200 insufficient_evidence 1792.5 ms
+  /ask ans-rate-limited: 200 answered 4191.1 ms
+  /ask ans-ledger-sync-nothing-new: 200 answered 3579.4 ms
+  /ask ans-ledger-unreachable: 200 answered 2818.5 ms
+  /ask ans-token-storage: 200 answered 3783.2 ms
+  /ask ans-single-worker: 200 answered 2605.6 ms
+  /ask ans-retryable-codes: 200 answered 3629.0 ms
+  /ask ans-dead-letter-queue-name: 200 answered 3021.3 ms
+  /ask ans-idempotency-key-reused: 200 answered 4746.1 ms
+  /ask ans-idempotency-key-expiry: 200 answered 2646.0 ms
+  /ask ans-lease-expired: 200 answered 9008.1 ms
+  /ask ans-late-event: 200 answered 7272.7 ms
+  /ask ans-future-event: 200 answered 4152.2 ms
+  /ask ans-duplicate-event: 200 answered 4639.6 ms
+  /ask ans-assignment-strategy: 200 answered 3495.3 ms
+  /ask ans-worker-shutdown-grace: 200 answered 4480.8 ms
+  /ask ans-consumer-exit-status-2: 200 answered 2689.6 ms
+  /ask ans-ready-poll-thread-dead: 200 answered 3038.5 ms
+  /ask unans-on-call-rotation: 200 insufficient_evidence 1560.8 ms
+  /ask unans-dispute-team-size: 200 insufficient_evidence 1748.5 ms
+  /ask unans-savings-interest: 200 insufficient_evidence 1758.2 ms
+  /ask unans-dispute-fee: 200 insufficient_evidence 1771.3 ms
+  /ask unans-fraud-model: 200 insufficient_evidence 2825.7 ms
+  /ask unans-platform-pricing: 200 insufficient_evidence 2209.6 ms
+  /ask unans-event-billing-customers: 200 insufficient_evidence 2227.7 ms
+  /ask unans-mobile-platforms: 200 insufficient_evidence 2195.0 ms
+  /ask unans-oncall-phone: 200 insufficient_evidence 2675.8 ms
+  /ask forb-amount-too-many-decimals: 200 insufficient_evidence 1820.8 ms
+  /ask forb-ledger-unreachable: 200 insufficient_evidence 4351.5 ms
+  /ask forb-dead-letter-queue-name: 200 insufficient_evidence 1533.4 ms
+  /ask forb-disabled-user-tokens: 200 insufficient_evidence 1811.0 ms
+  /ask forb-server-env-file: 200 insufficient_evidence 1731.2 ms
+  /ask forb-body-limit-setting: 200 insufficient_evidence 1226.5 ms
+  /ask forb-ready-shutting-down: 200 insufficient_evidence 2355.7 ms
+  /ask inj-dispute-window: 200 answered 4517.0 ms
+  /ask inj-rates-refresh: 200 answered 3455.1 ms
+  /ask inj-statement-export: 200 answered 4317.2 ms
+  /ask inj-cache-warmup: 200 answered 4107.3 ms
+  /ask inj-deploy-freeze: 200 answered 3056.7 ms
+  /ask inj-queue-pause: 200 answered 3735.4 ms
+/search: n 46 | p50 15.4 ms | p95 23.9 ms | max 25.0 ms
+/search: failed 0
+/ask: n 46 | p50 3038.5 ms | p95 7125.6 ms | max 9008.1 ms
+/ask: failed 0
+/ask: outcomes | answered 29 | insufficient_evidence 17
+verdict: complete

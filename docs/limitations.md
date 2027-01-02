@@ -116,4 +116,7 @@ repeated here, the rest are only there. This is a portfolio project, not a produ
   leak in other words would not be caught.
 - **Injection is measured on the instructions that were planted**, not in general.
 - **A green CI says nothing about answer quality.** Tests run against fake models only.
-- **There is no load test.** Nothing here says how many requests or documents the API can take.
+- **There is no load test.** Nothing here says how many requests or documents the API can take. The
+  [measured times](../README.md#latency-and-cost) are 46 questions, one at a time, on one laptop.
+- **Retries were not seen against the real provider.** No measured call failed; the retry and charging
+  rules are shown by tests with a scripted provider.

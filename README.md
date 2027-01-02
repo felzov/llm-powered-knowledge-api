@@ -123,9 +123,8 @@ Each attempt reserves its worst case from the tenant's budget before it is sent 
 cost after. A tenant without a budget row for the month (UTC) gets 429. A crash can leave a
 reservation held: [how to release it](docs/troubleshooting.md#a-reservation-stays-held).
 
-One question through the whole stack, recorded on 2026-12-21, took 4.5 s and cost 0.0097 USD
-([record](docs/measurements/ask-api.txt)). That is one easy question, not a latency or cost measure;
-for those see [the evaluation](#evaluation-results).
+A question cost 0.013 USD on average and took 3.0 s at the median in the
+[measured run](#latency-and-cost).
 
 ### Switching the embedding model
 
@@ -232,6 +231,37 @@ Each run writes a new record to `eval/runs/`. The script exits 0 when complete, 
 chunk from a document the caller may not read, 4 when incomplete (a provider error, a run cut short,
 or a record that could not be written) and 2 when it could not run and spent nothing. `make` shows any
 of the last three as `Error 3`, `4` or `2`, and itself exits 2.
+
+## Latency and cost
+
+The 46 golden questions, each sent once to `/search` and once to `/ask` through the app `make run`
+serves (API key check, retrieval, retries, budget), with the local embedder, over the 58-document
+corpus, one request at a time, on one laptop. Two runs, with the fake answer model and with the real
+one (`claude-opus-5-5`, effort `low`); no request failed.
+
+| | n | p50 | p95 | max |
+|---|---|---|---|---|
+| `/search`, run with the fake ([2026-12-30](docs/measurements/measure-free.txt)) | 46 | 17 ms | 42 ms | 47 ms |
+| `/search`, run with the real model ([2027-01-01](docs/measurements/measure-paid.txt)) | 46 | 15 ms | 24 ms | 25 ms |
+| `/ask`, fake model (no model call, budget or citation checks) | 46 | 20 ms | 27 ms | 31 ms |
+| `/ask`, real model | 46 | 3.0 s | 7.1 s | 9.0 s |
+
+**Cost: 0.0126 USD per question on average, 0.58 USD for all 46**, as charged in `usage_ledger` at list
+prices. The tenants' budgets were charged the same amount and nothing was left reserved. It took 46
+attempts, so no retry. The worst case reserved for them was 2.32 USD, 4 times the cost.
+
+- **Nearly all of an answer's time is the call to the provider**, network included: the same path with
+  the fake takes 20 ms, without the budget and the citation checks, which were not timed apart. 29
+  questions were answered (median 3.7 s) and 17 abstained (1.8 s).
+- **Do not compare the two `/search` rows, or `/search` with `/ask`, closely.** `/search` always ran
+  first, and the paid run had warmed up more.
+- **The evaluation's calls were faster**: median 2.5 s, p95 4.5 s, longest 6.2 s over 138 calls on
+  2026-12-18. The 20 ms above are far too little to explain it; whether the provider, the network or
+  chance does was not examined.
+- **This is not a capacity claim.** The times leave out the HTTP server and the network between client
+  and app, nothing ran at the same time, and with n = 46 the p95 is the third-slowest request.
+
+`make measure` repeats the free run (after `make eval-load`); `make measure-paid CAP_USD=2` the paid one.
 
 ## License
 

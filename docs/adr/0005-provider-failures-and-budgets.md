@@ -5,6 +5,7 @@
   output tokens charged 0.0097 USD, the reservation settled to exactly that, 3 of 3 citations
   verified). One easy question checks the plumbing, not quality or latency.
 - **Date:** 2026-12-18 (proposed), 2026-12-21 (accepted)
+- **Updated:** 2027-01-01 (budgets and timings measured over 46 questions: see the update below)
 
 ## Context
 
@@ -148,3 +149,18 @@ actual cost.
   could each read the same sum and both pass; a conditional `UPDATE` on one row serialises them
   in the database without an explicit lock.
 - **A circuit breaker or a fallback model**: no measured need yet; out of scope.
+
+## Update 2027-01-01: measured through the served app
+
+The golden set's 46 questions were asked once each through the served app with the real model,
+under tenant budgets that shared out a cap of 2 USD (`docs/measurements/measure-paid.txt`).
+No rule changes.
+
+- **The accounting agrees** (rules 3 and 4): 46 attempts, 0.579144 USD in the ledger, the same
+  amount added to `spent`, nothing left reserved.
+- **The worst case was 4.0 times the cost** (2.317820 USD), as the first eval runs suggested.
+- **The limits were not reached**: the slowest answer took 9.0 s, against 30 s for one attempt and
+  60 s for the whole call, so neither was changed. It is slower than the 6.2 s the context above
+  quotes; the cause was not examined.
+- **Not shown by this run:** there was no provider failure, so retries, the charge for a lost
+  connection and a held reservation are still shown by tests only.
