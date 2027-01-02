@@ -29,8 +29,9 @@ CHARS_PER_TOKEN: Final = 2
 # PostgreSQL's `bigint`, the type of every amount column: a larger amount could not be stored.
 MAX_MICRO_USD: Final = 2**63 - 1
 
-# Kinds of paid call a ledger row can record. Only answer calls are budgeted (P6-C1); the column
-# leaves room for a paid embedder. Migration 0004 checks the column against the same list.
+# Kinds of paid call a ledger row can record. Only answer calls are budgeted (ADR 0005, rule 5);
+# the column leaves room for a paid embedder. Migration 0004 checks the column against the
+# same list.
 ANSWER: Final = "answer"
 USAGE_KINDS: Final = frozenset({ANSWER})
 

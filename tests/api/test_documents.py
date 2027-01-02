@@ -67,7 +67,7 @@ def test_a_database_outage_during_authentication_is_a_503_without_the_key(
     with caplog.at_level(logging.DEBUG):
         response = send(make_app(), "POST", "/documents", content=BODY, headers=headers)
 
-    # An outage, not a bug: 503 `not_ready` since P6-C6 (it was 500 until 2026-12-21).
+    # An outage, not a bug: 503 `not_ready` (ADR 0005, rule 7; it was 500 until 2026-12-21).
     assert response.status_code == 503
     assert_is_envelope(response, ErrorCode.NOT_READY)
     logged = app_log_text(caplog)

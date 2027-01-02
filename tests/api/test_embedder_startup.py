@@ -97,7 +97,7 @@ def test_the_local_embedder_is_used_and_closed_with_the_app(
 def test_the_served_app_answers_with_the_abstaining_model_and_says_so(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    # P4-D5: until budgets exist (phase 6), nothing the served app does can make a paid call.
+    # By default (`ANSWER_MODEL=fake`) nothing the served app does can make a paid call.
     app = create_app_from_settings(settings(ask_min_score=0.7, ask_top_k=3))
 
     async def scenario() -> Any:

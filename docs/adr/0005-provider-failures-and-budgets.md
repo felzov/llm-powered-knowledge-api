@@ -5,11 +5,12 @@
   output tokens charged 0.0097 USD, the reservation settled to exactly that, 3 of 3 citations
   verified). One easy question checks the plumbing, not quality or latency.
 - **Date:** 2026-12-18 (proposed), 2026-12-21 (accepted)
+- **Updated:** 2027-01-01 (budgets and timings measured over 46 questions: see the update below)
 
 ## Context
 
-Until now the served app has answered every question with a fake model that always abstains
-(PLAN P4-D5), because a real model call costs money and nothing bounded what the API could
+Until now the served app has answered every question with a fake model that always abstains,
+because a real model call costs money and nothing bounded what the API could
 spend. The adapter (ADR 0003, rule 10) makes one bounded attempt and maps every failure to one
 of two errors: a timeout (504) or `provider_unavailable` (503). That is not enough to put the
 real model behind the API:
@@ -46,7 +47,7 @@ actual cost.
    logged at ERROR with its status and request id: it is most often this server's fault (key,
    model id, request shape), and every later request will fail the same way. This replaces ADR
    0003 rule 10's "any error status … → `provider_unavailable`".
-2. **Bounded retries around the adapter** (`providers/retrying.py`, P6 S2): at most
+2. **Bounded retries around the adapter** (`providers/retrying.py`): at most
    `ASK_MAX_ATTEMPTS` attempts (3), full-jitter backoff (base 0.5 s, cap 4 s; assumptions), the
    whole call inside one deadline `ASK_DEADLINE_S` (60 s), which must be at least one attempt:
    the adapter's 30 s plus a 5 s margin for the reserve and the settlement around it
@@ -55,7 +56,7 @@ actual cost.
    one whole attempt's time both fit in the time left; otherwise the call ends at once with the
    provider's 503, rather than start an attempt the deadline would cut short (a 504 later,
    maybe billed).
-3. **A worst-case price is reserved before every attempt** (P6 S3, S4): input characters ÷ 2
+3. **A worst-case price is reserved before every attempt**: input characters ÷ 2
    plus `MAX_TOKENS` output tokens, at list prices, in integer micro-USD (`domain/cost.py`,
    shared with the eval's cap). The reservation is one conditional `UPDATE` on the tenant's row
    in `tenant_budgets` for the current calendar month (UTC): it succeeds only if spent +
@@ -71,14 +72,14 @@ actual cost.
    worst case for a failed or lost connection, which the adapter marks (`maybe_billed`; decided
    2026-12-20). Settling runs shielded from the cancellation that cut the attempt. If settling
    fails, the call's result stands and the failure is logged: the reservation stays held
-   (`services/budget.py`, P6 S4).
+   (`services/budget.py`).
 5. **Answer calls only.** The local embedder costs nothing per call and ingest is bounded by
    size (1 MiB, 200 chunks), so neither is budgeted; the ledger's `kind` column leaves room for
    a paid embedder. The embedder is not retried.
 6. **The model's cost settings stay constants** next to `MODEL_ID` (`MAX_TOKENS`, `EFFORT`,
    prices): they are part of what the model is asked and of every eval record, not deployment
    settings.
-7. **A database out of reach is 503 `not_ready`, not 500** (P6-C6, decided 2026-12-21): a
+7. **A database out of reach is 503 `not_ready`, not 500** (decided 2026-12-21): a
    refused or timed-out connection, no free pooled connection, a connection found dead, and
    the SQLSTATEs that say so (class 08, 57P01–57P03, 53300); `data/errors.py`
    `is_database_unreachable`, applied by the request log middleware to whatever a request
@@ -147,4 +148,19 @@ actual cost.
 - **A ledger summed per request instead of a counter**: correct, but two concurrent requests
   could each read the same sum and both pass; a conditional `UPDATE` on one row serialises them
   in the database without an explicit lock.
-- **A circuit breaker or a fallback model**: no measured need yet (D6); out of scope.
+- **A circuit breaker or a fallback model**: no measured need yet; out of scope.
+
+## Update 2027-01-01: measured through the served app
+
+The golden set's 46 questions were asked once each through the served app with the real model,
+under tenant budgets that shared out a cap of 2 USD (`docs/measurements/measure-paid.txt`).
+No rule changes.
+
+- **The accounting agrees** (rules 3 and 4): 46 attempts, 0.579144 USD in the ledger, the same
+  amount added to `spent`, nothing left reserved.
+- **The worst case was 4.0 times the cost** (2.317820 USD), as the first eval runs suggested.
+- **The limits were not reached**: the slowest answer took 9.0 s, against 30 s for one attempt and
+  60 s for the whole call, so neither was changed. It is slower than the 6.2 s the context above
+  quotes; the cause was not examined.
+- **Not shown by this run:** there was no provider failure, so retries, the charge for a lost
+  connection and a held reservation are still shown by tests only.

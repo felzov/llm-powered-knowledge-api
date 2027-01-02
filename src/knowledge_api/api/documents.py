@@ -248,7 +248,7 @@ async def update_document(
 ) -> DocumentUpdated:
     target = _document_id(document_id)
     if request.headers.getlist("document-groups"):
-        # An update never changes the groups (P7-D1); ignoring the header would let a caller
+        # An update never changes the groups (ADR 0002); ignoring the header would let a caller
         # think it had.
         raise DomainError(ErrorCode.INVALID_REQUEST)
     headers = parse_replacement_headers(

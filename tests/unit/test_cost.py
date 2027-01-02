@@ -88,7 +88,7 @@ def test_the_worst_case_needs_a_positive_token_cap(max_tokens: Any) -> None:
 
 
 def test_the_eval_guard_uses_the_same_estimate_shown_in_usd() -> None:
-    # One formula for the API's budgets and the eval's cap (P6 design: shared with eval).
+    # One formula for the API's budgets and the eval's cap (ADR 0005, rule 3).
     request = AnswerRequest(question="How?", sources=(SourceChunk(id="S1", text="Run it twice."),))
     micro = worst_case_micro_usd(PRICES, "How?", SOURCES, 2000)
 
@@ -179,7 +179,7 @@ def test_a_reservation_is_whole_micro_usd_for_a_month() -> None:
         replace(reservation, period_start=date(2026, 12, 2))
     with pytest.raises(ValueError, match="whole"):
         replace(reservation, amount_micro_usd=-1)
-    # Decided 2026-12-20 (P6 S4, B): never more than a `bigint` holds; only a bug produces it.
+    # Decided 2026-12-20: never more than a `bigint` holds; only a bug produces it.
     assert replace(reservation, amount_micro_usd=MAX_MICRO_USD).amount_micro_usd == MAX_MICRO_USD
     with pytest.raises(ValueError, match="largest storable"):
         replace(reservation, amount_micro_usd=MAX_MICRO_USD + 1)

@@ -188,7 +188,7 @@ built the way to do it. Rules 1–10 are unchanged.
   another `EMBEDDER` than the app's, it can delete the vectors the app needs if every chunk also
   has one for the model it was given. A re-index restores them.
 - The counts scan every chunk within the statement timeout. At what table size that fails was not
-  measured; the README names the setting to raise.
+  measured; `docs/troubleshooting.md` names the setting to raise.
 - `ASK_MIN_SCORE` was kept after an eval with the current model (ADR 0004). Another model's scores
   are not comparable: the eval is run again before a switch to a model it has not measured.
 

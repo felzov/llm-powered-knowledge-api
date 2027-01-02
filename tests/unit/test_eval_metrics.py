@@ -1,4 +1,4 @@
-"""Eval metrics on scripted outcomes (PLAN P5 criterion 3): exact values, no database, no model."""
+"""Eval metrics on scripted outcomes: exact values, no database, no model."""
 
 from typing import Any
 

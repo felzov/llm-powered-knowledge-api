@@ -1,4 +1,4 @@
-"""`scripts/run_eval.py` end to end on the test database, against fakes (PLAN P5 criterion 4):
+"""`scripts/run_eval.py` end to end on the test database, against fakes:
 a record with every config field, refusal over the cap, an incomplete run, a missing row, and
 the exit codes. No provider is called."""
 

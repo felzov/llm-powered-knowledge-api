@@ -1,4 +1,4 @@
-"""Loading the eval corpus: the committed corpus, the test database, a fake embedder (P5 S2)."""
+"""Loading the eval corpus: the committed corpus, the test database, a fake embedder."""
 
 import json
 from collections.abc import Callable

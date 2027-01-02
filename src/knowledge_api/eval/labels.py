@@ -1,4 +1,4 @@
-"""Whether the golden set holds in the committed corpus (ADR 0004, PLAN P5 criterion 1).
+"""Whether the golden set holds in the committed corpus (ADR 0004).
 
 `eval/schema.py` checks each case on its own; this checks each case against the corpus, as the
 loader would store it and as the manifest says who may read it:

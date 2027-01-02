@@ -1,4 +1,4 @@
-"""Shutdown waits for settlements that outlived their call (PLAN P6 S5, decided 2026-12-20)."""
+"""Shutdown waits for settlements that outlived their call (decided 2026-12-20)."""
 
 import asyncio
 import logging

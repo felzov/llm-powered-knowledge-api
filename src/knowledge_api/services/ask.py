@@ -15,8 +15,8 @@ The steps, each of which can end the request:
 6. escape link markup, and replace bare addresses that no cited chunk contains (rule 8);
 7. record the request in `query_log`, ids and counts only (rule 9). The row is written in its
    own transaction after the answer is decided; if the write fails, it is logged and the answer
-   is still returned (PLAN P4-D7). Provider failures (502, 503, 504) and a refused budget
-   (429) are recorded too (P4-D8), each under its error code.
+   is still returned. Provider failures (502, 503, 504) and a refused budget
+   (429) are recorded too, each under its error code.
 
 The model is built for each request by `model_for(principal)`, so that a budget wrapper can
 charge the caller's tenant (`services/budget.py`); the app composes it in `main.py`.
@@ -259,7 +259,7 @@ class AskService:
             async with self._engine.begin() as connection:
                 await insert_query_log(connection, entry)
         except (SQLAlchemyError, OSError) as error:
-            # The answer is already decided and is still returned (P4-D7). OSError covers
+            # The answer is already decided and is still returned. OSError covers
             # TimeoutError and a refused connection, which asyncpg raises as they are.
             logger.error("writing the query log failed (%s)", describe_error(error))
 

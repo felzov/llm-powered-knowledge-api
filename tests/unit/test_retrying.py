@@ -1,7 +1,7 @@
 """The retry wrapper against scripted fakes: what is retried, how long it waits, when it stops.
 
 Most tests record the waits instead of sleeping; the deadline tests use real short sleeps, so
-they prove the call ends in time on the event loop's clock (PLAN P6 criterion 1).
+they prove the call ends in time on the event loop's clock.
 """
 
 import asyncio

@@ -55,8 +55,8 @@ class _Schema(BaseModel):
 class ManifestEntry(_Schema):
     path: CorpusPath
     tenant: Slug
-    # One group: the tenant's `all`, or its restricted group and not `all` as well (PLAN P5-D6,
-    # chosen by Max 2026-12-15).
+    # One group: the tenant's `all`, or its restricted group and not `all` as well (ADR 0004,
+    # rule 2).
     groups: tuple[Slug, ...] = Field(min_length=1, max_length=1)
     repo: Slug
     commit: CommitId | None
@@ -99,7 +99,7 @@ class Manifest(_Schema):
             if entry.path in paths:
                 raise ValueError(f"{entry.path}: listed twice")
             paths.add(entry.path)
-            # Each tenant has one restricted group (PLAN P5-D6) besides `all`.
+            # Each tenant has one restricted group (ADR 0004, rule 2) besides `all`.
             (group,) = entry.groups
             if group != EVERYONE_GROUP and (
                 restricted_group_of.setdefault(entry.tenant, group) != group

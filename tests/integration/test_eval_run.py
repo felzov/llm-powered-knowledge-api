@@ -1,4 +1,4 @@
-"""The eval harness against fakes (PLAN P5 criterion 4): the committed corpus on the test
+"""The eval harness against fakes: the committed corpus on the test
 database, a fake embedder and a scripted model. No provider is called."""
 
 from collections.abc import Callable, Sequence
@@ -335,7 +335,7 @@ def test_a_502_provider_error_is_a_recorded_error_reply_and_the_run_goes_on(
     settings: Settings, fault: type[ProviderError]
 ) -> None:
     # Migration 0004 lets `query_log` hold `provider_error`, so a 502 is scored like a 503 / 504
-    # (an error reply, exit 4) instead of stopping the run (P6 S1 carry-forward).
+    # (an error reply, exit 4) instead of stopping the run.
     async def body(engine: AsyncEngine) -> None:
         passes = await loaded(engine)
         model = QuotingModel(failures=[2], fault=fault)

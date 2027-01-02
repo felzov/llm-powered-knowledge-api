@@ -1,4 +1,4 @@
-"""The model the served app answers with, end to end (PLAN P6 S5): retry around budget around the
+"""The model the served app answers with, end to end: retry around budget around the
 real adapter, over PostgreSQL, through the ask service.
 
 The adapter answers from a mock transport: no provider is called.
@@ -310,7 +310,7 @@ def test_a_database_lost_while_reserving_answers_503_not_ready_without_calling_t
     assert response.status_code == 503
     assert_is_envelope(response, ErrorCode.NOT_READY)
     assert seen == []
-    # A database failure is not a recorded outcome: no row, as before P6-C6.
+    # A database failure is not a recorded outcome: no row (ADR 0005, Consequences).
     assert outcomes == []
     log = captured_log_text(caplog)
     assert f"reserving for an answer call did not complete ({described}); " in log

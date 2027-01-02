@@ -1,8 +1,8 @@
 """Copy the eval corpus from its repositories and write its manifest: `make eval-corpus`.
 
 `eval/corpus/sources.json` pins what is copied: for each tenant, its repositories and the commit
-to read from each, and the one restricted group with the documents only it may read (PLAN
-P5-D6). From each repository the script takes `README.md` and `docs/**/*.md` as they are in that
+to read from each, and the one restricted group with the documents only it may read.
+From each repository the script takes `README.md` and `docs/**/*.md` as they are in that
 commit, read from git's objects, so uncommitted edits in a working tree never reach the corpus,
 and writes them to `eval/corpus/<repo>/<path>`. The synthetic documents written by hand under
 `eval/corpus/synthetic/<tenant>/` are listed too. Every document is readable by its tenant's

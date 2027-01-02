@@ -53,7 +53,7 @@ def test_committed_golden_set_is_valid() -> None:
     golden = load_golden_set(GOLDEN_V1)
 
     assert golden.dataset_version == 1
-    # The counts PLAN P5 criterion 1 asks for; what each case needs from the corpus is
+    # The least the set was planned to hold; what each case needs from the corpus is
     # `tests/unit/test_golden_labels.py`.
     counts = Counter(c.category for c in golden.cases)
     assert len(golden.cases) >= 40

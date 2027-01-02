@@ -1,7 +1,7 @@
 """Measure the chunk cap against the embedding model's token limit: `make chunk-tokens`.
 
-P3-D1 set `CHUNK_MAX_CHARS = 1500` on an assumption: that a chunk of that many characters stays
-under the 512 tokens bge-small-en-v1.5 reads. This script showed it did not, and the cap is now
+`CHUNK_MAX_CHARS` was first set to 1500 on an assumption: that a chunk of that size stays under
+the 512 tokens bge-small-en-v1.5 reads. This script showed it did not, and the cap is now
 1000 (ADR 0001); it is rerun whenever the cap or the documents change. Past the limit, fastembed
 truncates and the end of the chunk is not embedded, so it cannot be found by what it says there.
 This checks the assumption on real Markdown files, the way an upload would treat them: the

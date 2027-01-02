@@ -1,4 +1,4 @@
-"""The budget around answer calls, end to end against PostgreSQL (PLAN P6 criterion 3, ADR 0005).
+"""The budget around answer calls, end to end against PostgreSQL (ADR 0005).
 
 Every test starts from an empty, freshly migrated database and commits. The inner models are
 fakes: no provider is called.

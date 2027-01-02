@@ -147,7 +147,7 @@ apart get their own stable error codes; a generic field list would add a second 
 - **The groups never change in an update.** Changing who may read a document is an access
   change of its own, not designed here; a `Document-Groups` header on an update is refused with
   422 rather than ignored, so a caller cannot believe they changed the sharing.
-- **Row-level security is still not added** (decided 2026-12-22, PLAN P7-D8). The reasons in
+- **Row-level security is still not added** (decided 2026-12-22). The reasons in
   the first alternative stand; phase 7 plans one isolation test across every endpoint
-  instead (PLAN P7 S3, not built at this update). Rule 1 is therefore still enforced by the
-  application's queries only.
+  instead (not built at this update; since then `tests/integration/test_isolation.py`). Rule 1
+  is therefore still enforced by the application's queries only.

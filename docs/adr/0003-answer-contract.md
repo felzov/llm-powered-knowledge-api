@@ -139,7 +139,7 @@ Four things constrain it:
 - **Asking the model even when retrieval found nothing close:** every question would cost a call;
   the model would most likely abstain anyway.
 - **Storing questions in `query_log`:** easier debugging, but a log of everything every caller
-  asked, which CONTEXT.md rules out by default.
+  asked, which this project rules out: no question text in logs or tables.
 
 ## Update 2026-12-21: provider failures, retries and budgets
 

@@ -11,7 +11,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 # SQLSTATEs that say the database cannot be reached or is not taking work, not that a query is
-# wrong (decided 2026-12-21, P6-C6): class 08 (connection exception: refused, lost, failed), an
+# wrong (ADR 0005, rule 7): class 08 (connection exception: refused, lost, failed), an
 # administrator or crash shutdown, a server still starting, too many connections.
 _UNREACHABLE_CLASSES: Final = ("08",)
 _UNREACHABLE_CODES: Final = frozenset({"57P01", "57P02", "57P03", "53300"})

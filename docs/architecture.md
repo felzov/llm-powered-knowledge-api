@@ -42,16 +42,16 @@ flowchart LR
 
 ## Asking a question
 
-Every numbered step is a point where the request can stop (`services/ask.py`, `api/ask.py`,
-`services/budget.py`). By default the app's model is a fake that always abstains, so step 5
-never answers and nothing is reserved; with `ANSWER_MODEL=anthropic` the real model answers,
-each attempt reserved against the tenant's budget and settled after (ADR 0005). A valid question writes
-one `query_log` row once its outcome is decided, a 502 / 503 / 504 included (ids, outcome,
-counts, prompt version, model, tokens; no text); a refused request, a database failure before
-the answer and a cancelled request write none, and a failed write is logged and the answer still
-returned.
-The answer's text has
-its Markdown escaped and bare addresses checked against the cited passages (ADR 0003, rule 8).
+Every numbered step is a point where something can fail. A failure in step 6 does not end the
+request; a very slow one can, as a 504 (`services/ask.py`, `api/ask.py`, `services/budget.py`). By
+default the app's model is a fake that always abstains, so step 5 never answers and nothing is
+reserved; with `ANSWER_MODEL=anthropic` the real model answers, each attempt reserved against the
+tenant's budget and settled after (ADR 0005). A valid question writes one `query_log` row once its
+outcome is decided, a 429 / 502 / 503 / 504 included (ids, outcome, counts, prompt version, model,
+tokens; no text); an invalid or unauthenticated request, a database failure before the answer and
+a cancelled request write none, and a failed write is logged and the answer still returned. The
+answer's text has its Markdown escaped and bare addresses checked against the cited passages (ADR
+0003, rule 8).
 
 ```mermaid
 sequenceDiagram
@@ -63,33 +63,35 @@ sequenceDiagram
     participant V as Verifier
     C->>A: POST /ask (API key, question)
     A->>A: 1. authenticate
-    A->>B: 2. reserve estimated cost
-    A->>R: 3. embed question, retrieve top-k<br/>WHERE tenant AND caller's groups
+    A->>R: 2. embed question, retrieve top-k<br/>WHERE tenant AND caller's groups
     R-->>A: chunks the caller may read
-    A->>A: 4. best score below threshold?
-    A->>M: 5. fenced sources + question
-    M-->>A: structured reply
-    A->>V: 6. verify each citation
+    A->>A: 3. best score below threshold?
+    loop each attempt
+        A->>B: 4. reserve the attempt's worst case
+        A->>M: 5. fenced sources + question
+        M-->>A: structured reply or failure
+        A->>B: 6. charge the cost, release the reservation
+    end
+    A->>V: 7. verify each citation
     V-->>A: verified citations
-    A->>B: 7. record actual cost, release reservation
     A-->>C: 200 answered or abstained
 ```
 
 | # | Failure point | Outcome | Built in |
 |---|---|---|---|
 | 1 | Missing, malformed, unknown or revoked key | 401 `unauthorized`, one body for all four | Phase 2 |
-| 2 | Budget exhausted, or no budget for the period | 429 `budget_exceeded`, no provider call | Phase 6 |
-| 3 | Embedding model slow or failing | 504 `provider_timeout` / 503 `provider_unavailable` (as `/search` already answers) | Phase 3 (deadline `EMBED_TIMEOUT_S`); never retried, not budgeted (ADR 0005, local embedding costs nothing) |
-| 3 | A document the caller may not read | Never retrieved: the filter is in the SQL query, not applied after it | Phase 3 |
-| 4 | Nothing close enough | 200 abstained `insufficient_evidence`, no model call | Phase 4 |
+| 2 | Embedding model slow or failing | 504 `provider_timeout` / 503 `provider_unavailable` (as `/search` already answers) | Phase 3 (deadline `EMBED_TIMEOUT_S`); never retried, not budgeted (ADR 0005, local embedding costs nothing) |
+| 2 | A document the caller may not read | Never retrieved: the filter is in the SQL query, not applied after it | Phase 3 |
+| 3 | Nothing close enough | 200 abstained `insufficient_evidence`, no model call | Phase 4 |
+| 4 | Budget exhausted, or no budget for the period | 429 `budget_exceeded`, no provider call for that attempt (a retry can be refused after an earlier one was sent) | Phase 6 |
 | 5 | Model slow, rate-limited or down | Up to `ASK_MAX_ATTEMPTS` (3) attempts of 30 s each within `ASK_DEADLINE_S` (60 s); 503 when retries do not fit, 504 on a timeout (never retried) | Phase 6 (ADR 0005) |
 | 5 | Provider refuses the request (4xx other than 408/409/429), or its reply cannot be read | 502 `provider_error`, never retried (ADR 0005) | Phase 6 |
 | 5 | Model refuses, or hits the token cap | 200 abstained `refused` / `truncated` | Phase 4 |
 | 5 | Reply does not match the schema | 200 abstained `invalid_model_output` | Phase 4 |
 | 5 | Model says the sources do not answer it | 200 abstained `insufficient_evidence` | Phase 4 |
-| 6 | No citation survives verification | 200 abstained `no_verified_citation` | Phase 4 |
+| 6 | Process dies after reserving, or settling fails | The reservation stays until the period resets or `make budget … RELEASE=1` (fail closed; documented limitation) | Phase 6 |
+| 7 | No citation survives verification | 200 abstained `no_verified_citation` | Phase 4 |
 | any | Database out of reach (refused, lost, no pooled connection, shutting down) | 503 `not_ready`, logged with type, SQLSTATE and frames; a slow or failing query stays 500 (ADR 0005, rule 7) | Phase 6 |
-| 7 | Process dies after reserving, or settling fails | The reservation stays until the period resets or `make budget … RELEASE=1` (fail closed; documented limitation) | Phase 6 |
 
 Errors use one envelope, `{"error": {"code": ..., "message": ...}}`. Each code has one fixed
 message and the envelope refuses any other message or field, and validation errors hide their
@@ -227,14 +229,5 @@ README and ADR 0001 (update 2026-12-27).
 
 ## Invariants
 
-The rules every phase keeps, and the tests that will prove them:
-
-| Invariant | Proven by | Built in |
-|---|---|---|
-| Authorization before retrieval: tenant and groups are parameters of the only retrieval query | Leak test: a forbidden chunk that is the nearest match is never returned (`tests/integration/test_retrieval.py`) | Phase 3 |
-| A document the caller may not read looks exactly like a missing one | Status, body bytes and headers compared for every way of being hidden or missing, for read and delete (`tests/integration/test_documents_read.py`) and update (`tests/integration/test_update_api.py`); every endpoint × another tenant, another group, no group (`tests/integration/test_isolation.py`) | Phases 2, 7 |
-| The model only sees chunks the caller may read, and has no tools | Prompt and request tests against fakes | Phase 4 |
-| A citation is returned only if the server verified it | Verifier unit tests; abstention when none survives | Phases 1, 4 |
-| Deleted means unretrievable once the delete commits | After the delete, every endpoint answers as for a missing id, search finds only the other document, and the model is sent none of its passages; `query_log` holds ids only (`tests/integration/test_isolation.py`) | Phase 7 |
-| Every provider call has a timeout, bounded retries, a token cap and a budget reservation | Fault-mode tests with fake providers | Phase 6 |
-| No document text, question, prompt or key in logs, errors or `query_log` | Canary strings across the API test suite; `tests/integration/test_log_audit.py` at DEBUG over the phase 6 paths | Phase 6 (errors: phase 1) |
+The rules every part above keeps, how each is enforced, the tests that prove it and what it does
+not cover are in [guarantees.md](guarantees.md).
